@@ -114,9 +114,10 @@ object carrying a study-scoped Retrieve URL, Referenced SOP
 Sequence, and Failed SOP Sequence. The plugin does not emit
 `(0008,119A)` Other Failures Sequence. Clients that parse per the
 Store Instances Response Module will see an array where they
-expected an object, and will not find failures that could not be
-associated with a study (they are logged but not included in the
-response).
+expected an object. Failures that can't be associated with a study
+(for example an instance refused before its study was read) are
+listed in one extra array entry that carries only a Failed SOP
+Sequence, with no Retrieve URL.
 
 ### 0.10 QIDO-RS pagination uses `X-Total-Count`, not PS3.18's `Warning: 299`
 
@@ -752,7 +753,7 @@ Sequence is not emitted. See 0.9.
 | 200    | All or some instances accepted (see Referenced/Failed SOP sequences in the body)   |
 | 400    | Malformed multipart body or no DICOM parts                                         |
 | 401    | Not authenticated                                                                  |
-| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8). Site-wide: every instance was refused because the caller can't edit its project (each listed with failure reason `0x0124`) |
+| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8). Site-wide: every instance was refused because the caller can't edit its project; the body is the plugin's error JSON, not a STOW-RS response. When only some instances are refused, the status is 200 and each refused instance is in a Failed SOP Sequence with failure reason `0x0124` |
 | 500    | Internal failure of the import pipeline                                            |
 
 ---
