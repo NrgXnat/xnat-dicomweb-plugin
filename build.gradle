@@ -241,6 +241,9 @@ publishing {
     publications {
         mavenJava(MavenPublication) {
             from components.java
+            // The deployable plugin jar (classifier xpl), with the dependencies XNAT doesn't provide. Sites install
+            // this one; the plain jar alone doesn't load as a plugin.
+            artifact tasks.named("xnatPluginJar")
         }
     }
 

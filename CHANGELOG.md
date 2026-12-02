@@ -13,6 +13,7 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 - **Built against XNAT 1.10.2.** This version requires XNAT 1.10.2 or later; use 1.3.x on XNAT 1.9.x.
 - **`getOrCreate` is called directly with the overwrite mode.** The reflection and the 2-argument fallback for XNAT 1.9.x are removed.
 - **dcm4che versions follow the XNAT parent BOM.** `dcm4che-json` is now managed by the parent; `dcm4che-ws-rs` is pinned to 5.35.0 to match XNAT 1.10.2 and is no longer bundled.
+- **Releases publish the deployable plugin jar.** The Maven publication now includes `xnat-dicomweb-plugin-<version>-xpl.jar` (`org.nrg.xnatx.plugins:xnat-dicomweb-plugin:<version>:jar:xpl`), the jar to install in XNAT's `plugins` folder. Before, it carried only the plain jar, which doesn't load as a plugin on its own.
 
 ## [1.3.0] - 2026-09-18
 
