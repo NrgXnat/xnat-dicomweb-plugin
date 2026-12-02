@@ -5,6 +5,8 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **STOW-RS checks edit access on the target project, as CONFORMANCE.md documents.** Project-scoped STOW-RS returns 403 unless the user is a site admin or can edit the project's session data (owners and members). Site-wide STOW-RS checks the project each instance would be stored in and refuses the ones the user can't edit (failure reason 0x0124), returning 403 if it refuses all of them. Instances with no project still go to the Unassigned prearchive.
+- **The project in a project-scoped STOW-RS URL decides where the data goes.** `PROJECT_ID` and `dest` query parameters no longer override it.
 - **JPEG-LS / JPEG 2000 thumbnails and snapshots no longer return 404 on XNAT 1.10.2.** The plugin bundled `dcm4che-imageio-opencv` 5.33.1, which was loaded ahead of XNAT's 5.35.0 and fails on Java 21 (`seg is null`). The dependency is removed; XNAT provides the codecs.
 
 ### Changed

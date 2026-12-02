@@ -16,6 +16,7 @@ import org.nrg.xnat.archive.services.DirectArchiveSessionService;
 import org.nrg.xnat.archive.services.DirectArchiveSessionHibernateService;
 import org.nrg.xnat.dicomweb.parser.Mime4jHybridParser.MultipartPart;
 import org.nrg.xnat.dicomweb.service.FailedInstance;
+import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.StowRsImportResult;
 import org.nrg.xnat.dicomweb.service.SuccessfulInstance;
 import org.nrg.xnat.dicomweb.config.DicomWebPreferenceBean;
@@ -125,6 +126,8 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
 
     private final DicomWebPreferenceBean preferenceBean;
 
+    private final StowProjectAccess projectAccess;
+
     /** Per-study last activity timestamp for deferred build scheduling. */
     private final ConcurrentHashMap<String, AtomicLong> lastActivityTime = new ConcurrentHashMap<>();
 
@@ -149,10 +152,12 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
 
     public DirectArchiveStrategy(DirectArchiveSessionService directArchiveSessionService,
                                   DirectArchiveSessionHibernateService directArchiveSessionHibernateService,
-                                  DicomWebPreferenceBean preferenceBean) {
+                                  DicomWebPreferenceBean preferenceBean,
+                                  StowProjectAccess projectAccess) {
         this.directArchiveSessionService = directArchiveSessionService;
         this.directArchiveSessionHibernateService = directArchiveSessionHibernateService;
         this.preferenceBean = preferenceBean;
+        this.projectAccess = projectAccess;
         this.supportsOverwriteMode = detectOverwriteSupport();
     }
 
@@ -892,6 +897,12 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
                         projectId, user.getUsername());
                 failedInstances.add(FailedInstance.processingFailure(-1,
                         "Project '" + projectId + "' not found or access denied"));
+                return null;
+            }
+            if (!projectAccess.canStore(user, project.getId())) {
+                logger.warn("User '{}' can read project '{}' but may not store into it",
+                        user.getUsername(), project.getId());
+                failedInstances.add(FailedInstance.notAuthorized(-1, null, null));
                 return null;
             }
             return project;

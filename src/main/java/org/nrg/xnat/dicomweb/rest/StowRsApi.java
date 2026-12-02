@@ -13,16 +13,16 @@ import io.swagger.annotations.ApiResponses;
 import org.nrg.framework.annotations.XapiRestController;
 import org.nrg.xapi.rest.AbstractXapiRestController;
 import org.nrg.xapi.rest.XapiRequestMapping;
-import org.nrg.xdat.om.XnatProjectdata;
 import org.nrg.xdat.security.services.RoleHolder;
 import org.nrg.xdat.security.services.UserManagementServiceI;
 import org.nrg.xft.security.UserI;
-import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
+import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.StowRsException;
 import org.nrg.xnat.dicomweb.service.StowRsResult;
 import org.nrg.xnat.dicomweb.service.StowRsService;
 import org.nrg.xnat.dicomweb.util.DicomWebUtils;
 import org.nrg.xnat.helpers.uri.URIManager;
+import org.nrg.xnat.restlet.util.RequestUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,13 +50,16 @@ public class StowRsApi extends AbstractXapiRestController {
     private static final Logger logger = LoggerFactory.getLogger(StowRsApi.class);
 
     private final StowRsService stowRsService;
+    private final StowProjectAccess projectAccess;
 
     @Autowired
     public StowRsApi(final UserManagementServiceI userManagementService,
                      final RoleHolder roleHolder,
-                     final StowRsService stowRsService) {
+                     final StowRsService stowRsService,
+                     final StowProjectAccess projectAccess) {
         super(userManagementService, roleHolder);
         this.stowRsService = stowRsService;
+        this.projectAccess = projectAccess;
     }
 
     /**
@@ -88,22 +91,19 @@ public class StowRsApi extends AbstractXapiRestController {
 
         UserI user = getSessionUser();
 
-        // Verify project exists and user has access
-        XnatProjectdata project = XnatProjectdata.getXnatProjectdatasById(projectId, user, false);
-        if (project == null) {
-            logger.error("Project '{}' not found or user '{}' does not have access", projectId, user.getLogin());
-            throw new ForbiddenException("Project", projectId);
-        }
+        // Verify the project exists and the user may store into it (read access is not enough)
+        projectAccess.requireStorableProject(user, projectId);
 
-        // Build params from path variables and query parameters
+        // Build params from query parameters (including strategy) and the path
         Map<String, Object> params = new HashMap<>();
-        params.put(URIManager.PROJECT_ID, projectId);
-
-        // Add query parameters (including strategy) to params
         if (queryParams != null) {
             params.putAll(queryParams);
             logger.debug("Query parameters: {}", queryParams);
         }
+        // The project in the path is the one that was checked. Query parameters can't name another one:
+        // PROJECT_ID is overwritten, and dest (which XNAT reads when PROJECT_ID is absent) is dropped.
+        params.remove(RequestUtil.DEST);
+        params.put(URIManager.PROJECT_ID, projectId);
 
         // Store instances using selected strategy
         StowRsResult result = stowRsService.storeInstances(user, params, request);
