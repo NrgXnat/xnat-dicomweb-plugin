@@ -710,11 +710,23 @@ visibility implications.
 - **Per-project STOW** (`/xapi/dicomweb/projects/{projectId}/studies`):
   the target project is the path parameter. Files whose DICOM
   metadata implies a different project are still routed to the
-  path-specified project.
-- **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin attempts
-  to derive a project from the DICOM data. If no project can be
-  determined, the data is routed to the unassigned prearchive and
-  **not built** (see 0.6 for citation).
+  path-specified project. `PROJECT_ID` and `dest` query parameters
+  don't change it.
+- **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin works out
+  each instance's project the way XNAT's importer does: a `PROJECT_ID`
+  or `dest` query parameter naming a project the caller can see,
+  otherwise the project the site's DICOM object identifier derives
+  from the instance's headers. If no project can be determined, the
+  data is routed to the unassigned prearchive and **not built** (see
+  0.6 for citation).
+- **Edit access.** Every instance is stored only in a project the
+  caller can edit (site admin, project owner or member, or
+  `ALL_DATA_ADMIN`; see 0.8). Site-wide STOW checks each instance's
+  project and refuses the ones the caller can't edit, with failure
+  reason `0x0124`. The project that was checked is the one the
+  importer stores into: archive processors that run during import
+  (`Custom-Processing=true`) can change other attributes, but not the
+  project.
 
 ### 8.4 Response
 
@@ -740,7 +752,7 @@ Sequence is not emitted. See 0.9.
 | 200    | All or some instances accepted (see Referenced/Failed SOP sequences in the body)   |
 | 400    | Malformed multipart body or no DICOM parts                                         |
 | 401    | Not authenticated                                                                  |
-| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8)          |
+| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8). Site-wide: every instance was refused because the caller can't edit its project (each listed with failure reason `0x0124`) |
 | 500    | Internal failure of the import pipeline                                            |
 
 ---

@@ -8,6 +8,7 @@ import org.nrg.xft.security.UserI;
 import org.nrg.xnat.DicomObjectIdentifier;
 import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
 import org.nrg.xnat.helpers.uri.URIManager;
+import org.nrg.xnat.restlet.util.RequestUtil;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -128,15 +129,18 @@ public class StowProjectAccessTest {
     }
 
     @Test
-    public void withProjectPinsTheProjectOnACopy() {
+    public void withoutProjectParamsDropsProjectAndDestOnACopy() {
         final Map<String, Object> original = params("SOMETHING_ELSE");
+        original.put(RequestUtil.DEST, "/prearchive/projects/OTHER");
         original.put("strategy", "GradualDicomImporter");
 
-        final Map<String, Object> pinned = StowProjectAccess.withProject(original, WRITABLE);
+        final Map<String, Object> stripped = StowProjectAccess.withoutProjectParams(original);
 
-        assertEquals(WRITABLE, pinned.get(URIManager.PROJECT_ID));
-        assertEquals("GradualDicomImporter", pinned.get("strategy"));
+        assertFalse(stripped.containsKey(URIManager.PROJECT_ID));
+        assertFalse(stripped.containsKey(RequestUtil.DEST));
+        assertEquals("GradualDicomImporter", stripped.get("strategy"));
         assertEquals("SOMETHING_ELSE", original.get(URIManager.PROJECT_ID));
+        assertEquals("/prearchive/projects/OTHER", original.get(RequestUtil.DEST));
     }
 
     private static Map<String, Object> params(final String projectId) {

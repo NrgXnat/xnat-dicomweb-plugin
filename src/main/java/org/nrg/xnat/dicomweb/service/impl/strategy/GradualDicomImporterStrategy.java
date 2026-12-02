@@ -17,7 +17,9 @@ import org.nrg.xnat.DicomObjectIdentifier;
 import org.nrg.xnat.archive.GradualDicomImporter;
 import org.nrg.xnat.dicomweb.helpers.InputStreamFileWriterWrapper;
 import org.nrg.xnat.dicomweb.parser.Mime4jHybridParser.MultipartPart;
+import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
 import org.nrg.xnat.dicomweb.service.FailedInstance;
+import org.nrg.xnat.dicomweb.service.PinnedProjectIdentifier;
 import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.StowRsImportResult;
 import org.nrg.xnat.dicomweb.service.SuccessfulInstance;
@@ -99,6 +101,7 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
     }
 
     @Override
+    @SuppressWarnings("unchecked") // resolveTargetProjectId has checked the identifier's type
     public void importInstances(UserI user, List<MultipartPart> parts,
                                  Map<String, Object> params,
                                  Set<String> prearchiveUris,
@@ -125,20 +128,37 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
                 // store there. Site-wide requests have no project in the URL, and a request parameter or the
                 // DICOM headers can name any project.
                 final Object identifier = getDicomObjectIdentifier();
-                final String projectId = resolveTargetProjectId(user, params, instanceInfo.attributes, identifier);
-                if (projectId != null && !projectAccess.canStore(user, projectId)) {
-                    logger.warn("User {} may not store into project {}; refusing instance {}",
-                            user.getUsername(), projectId, i);
-                    failedInstances.add(FailedInstance.notAuthorized(i, instanceInfo.sopClassUid,
-                            instanceInfo.sopInstanceUid));
+                final XnatProjectdata target;
+                try {
+                    final String projectId = resolveTargetProjectId(user, params, instanceInfo.attributes, identifier);
+                    if (projectId == null) {
+                        target = null;
+                    } else {
+                        try {
+                            target = projectAccess.requireStorableProject(user, projectId);
+                        } catch (ForbiddenException e) {
+                            logger.warn("User {} may not store into project {}; refusing instance {}",
+                                    user.getUsername(), projectId, i);
+                            failedInstances.add(FailedInstance.notAuthorized(i, instanceInfo.sopClassUid,
+                                    instanceInfo.sopInstanceUid));
+                            continue;
+                        }
+                    }
+                } catch (ClientException | ServerException | RuntimeException e) {
+                    // Fail this instance only, as the importer itself does when it can't work out the project
+                    logger.error("Cannot determine the target project for instance {}: {}", i, e.getMessage(), e);
+                    failedInstances.add(FailedInstance.processingFailure(i,
+                            "Cannot determine the target project: " + e.getMessage()));
                     continue;
                 }
-                // Name the checked project explicitly so the importer can't resolve a different one
-                final Map<String, Object> importParams = projectId == null
-                        ? params
-                        : StowProjectAccess.withProject(params, projectId);
+                // Pin the checked project: the importer gets no project parameters and an identifier that returns
+                // exactly this project (or none, for Unassigned), so neither its archive processors nor its
+                // project cache can send the instance anywhere else.
+                final Map<String, Object> importParams = StowProjectAccess.withoutProjectParams(params);
+                final Object pinnedIdentifier = new PinnedProjectIdentifier(
+                        (DicomObjectIdentifier<XnatProjectdata>) identifier, target);
 
-                List<String> importedUris = importInstance(user, part, i, importParams, identifier);
+                List<String> importedUris = importInstance(user, part, i, importParams, pinnedIdentifier);
                 if (importedUris != null && !importedUris.isEmpty()) {
                     prearchiveUris.addAll(importedUris);
                     // Add to successful instances with extracted UIDs
@@ -168,7 +188,7 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
     /**
      * Import a single DICOM instance using GradualDicomImporter.
      */
-    private List<String> importInstance(UserI user, MultipartPart part, int index,
+    List<String> importInstance(UserI user, MultipartPart part, int index,
                                          Map<String, Object> params, Object identifier)
             throws ServerException, ClientException {
 
@@ -234,7 +254,7 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
     /**
      * Gets the site's DICOM object identifier, which the importer uses to route instances to projects.
      */
-    private Object getDicomObjectIdentifier() throws ServerException {
+    Object getDicomObjectIdentifier() throws ServerException {
         try {
             return XDAT.getContextService().getBean("dicomObjectIdentifier");
         } catch (Exception e) {

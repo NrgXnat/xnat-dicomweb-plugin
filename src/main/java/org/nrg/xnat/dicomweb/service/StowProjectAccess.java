@@ -7,6 +7,7 @@ import org.nrg.xnat.DicomObjectIdentifier;
 import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
 import org.nrg.xnat.helpers.prearchive.PrearcUtils;
 import org.nrg.xnat.helpers.uri.URIManager;
+import org.nrg.xnat.restlet.util.RequestUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -98,13 +99,16 @@ public class StowProjectAccess {
     }
 
     /**
-     * Returns a copy of the parameters that names the project, so the importer stores the instance in the project
-     * that was checked instead of resolving it again.
+     * Returns a copy of the parameters without the ones that name a project ({@code PROJECT_ID} and {@code dest}),
+     * so GradualDicomImporter takes the project from a {@link PinnedProjectIdentifier} instead of resolving it again.
+     * A named project is not binding on the importer: it falls back to the identifier when the project isn't in the
+     * user's project cache.
      */
-    public static Map<String, Object> withProject(final Map<String, Object> params, final String projectId) {
-        final Map<String, Object> pinned = new HashMap<>(params);
-        pinned.put(URIManager.PROJECT_ID, projectId);
-        return pinned;
+    public static Map<String, Object> withoutProjectParams(final Map<String, Object> params) {
+        final Map<String, Object> stripped = new HashMap<>(params);
+        stripped.remove(URIManager.PROJECT_ID);
+        stripped.remove(RequestUtil.DEST);
+        return stripped;
     }
 
     protected boolean hasEditAccess(final UserI user, final String projectId) throws Exception {
