@@ -711,8 +711,9 @@ visibility implications.
 - **Per-project STOW** (`/xapi/dicomweb/projects/{projectId}/studies`):
   the target project is the path parameter. Files whose DICOM
   metadata implies a different project are still routed to the
-  path-specified project. `PROJECT_ID` and `dest` query parameters
-  don't change it.
+  path-specified project. A `PROJECT_ID` or `dest` query parameter
+  naming a different project is rejected with 400 Bad Request; one
+  naming the path's project (by ID or alias) is accepted.
 - **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin works out
   each instance's project the way XNAT's importer does: a `PROJECT_ID`
   or `dest` query parameter naming a project the caller can see,
@@ -751,7 +752,7 @@ Sequence is not emitted. See 0.9.
 | Status | Meaning                                                                            |
 |--------|------------------------------------------------------------------------------------|
 | 200    | All or some instances accepted (see Referenced/Failed SOP sequences in the body)   |
-| 400    | Malformed multipart body or no DICOM parts                                         |
+| 400    | Malformed multipart body or no DICOM parts; per-project: a `PROJECT_ID` or `dest` query parameter naming a different project, or a `dest` that can't be parsed |
 | 401    | Not authenticated                                                                  |
 | 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8). Site-wide: every instance was refused because the caller can't edit its project; the body is the plugin's error JSON, not a STOW-RS response. When only some instances are refused, the status is 200 and each refused instance is in a Failed SOP Sequence with failure reason `0x0124` |
 | 500    | Internal failure of the import pipeline                                            |

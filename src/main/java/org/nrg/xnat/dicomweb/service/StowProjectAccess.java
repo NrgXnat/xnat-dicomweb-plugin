@@ -4,6 +4,7 @@ import org.dcm4che3.data.Attributes;
 import org.nrg.xdat.om.XnatProjectdata;
 import org.nrg.xft.security.UserI;
 import org.nrg.xnat.DicomObjectIdentifier;
+import org.nrg.xnat.dicomweb.exceptions.BadRequestException;
 import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
 import org.nrg.xnat.helpers.prearchive.PrearcUtils;
 import org.nrg.xnat.helpers.uri.URIManager;
@@ -46,6 +47,41 @@ public class StowProjectAccess {
             throw new ForbiddenException("Project", projectId);
         }
         return project;
+    }
+
+    /**
+     * Rejects a project-scoped STOW-RS request whose query parameters name a different project than its URL.
+     * {@code PROJECT_ID} and {@code dest} used to override the URL's project; they no longer do, and a request that
+     * relies on that gets a 400 rather than having its data stored somewhere it didn't ask for. A parameter naming
+     * the URL's project, by ID or alias, is accepted. The message is the same whether or not the named project
+     * exists or is visible to the user.
+     *
+     * @param project the project in the URL, as returned by {@link #requireStorableProject(UserI, String)}
+     *
+     * @throws BadRequestException if a parameter names another project, or {@code dest} can't be parsed
+     */
+    public void rejectConflictingProject(final UserI user, final XnatProjectdata project, final Map<String, ?> params) {
+        if (params == null || params.isEmpty()) {
+            return;
+        }
+        final String requested;
+        try {
+            requested = requestedProject(new HashMap<String, Object>(params));
+        } catch (MalformedURLException | RuntimeException e) {
+            throw new BadRequestException(RequestUtil.DEST, "can't be parsed");
+        }
+        if (requested == null || requested.equals(project.getId())) {
+            return;
+        }
+        final XnatProjectdata named = findReadableProject(requested, user);
+        if (named != null && project.getId().equals(named.getId())) {
+            return;
+        }
+        logger.warn("User '{}' sent project-scoped STOW-RS for '{}' with parameters naming project '{}'; rejecting",
+                user.getUsername(), project.getId(), requested);
+        throw new BadRequestException("The PROJECT_ID or dest parameter names a different project than the URL ('"
+                + project.getId() + "'). Data is stored in the project in the URL; remove the parameter, or use that "
+                + "project's URL.");
     }
 
     /**
@@ -109,6 +145,13 @@ public class StowProjectAccess {
         stripped.remove(URIManager.PROJECT_ID);
         stripped.remove(RequestUtil.DEST);
         return stripped;
+    }
+
+    /**
+     * The project named by {@code PROJECT_ID}, or by the project in {@code dest}, the way XNAT's importer reads them.
+     */
+    protected String requestedProject(final Map<String, Object> params) throws MalformedURLException {
+        return PrearcUtils.identifyProject(params);
     }
 
     protected boolean hasEditAccess(final UserI user, final String projectId) throws Exception {

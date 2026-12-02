@@ -12,9 +12,11 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.nrg.xdat.om.XnatProjectdata;
 import org.nrg.xdat.security.services.RoleHolder;
 import org.nrg.xdat.security.services.UserManagementServiceI;
 import org.nrg.xft.security.UserI;
+import org.nrg.xnat.dicomweb.exceptions.BadRequestException;
 import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
 import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.StowRsResult;
@@ -99,23 +101,43 @@ public class StowRsApiTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    public void queryParametersCannotRedirectToAnotherProject() throws Exception {
+    public void checksTheParametersAgainstTheUrlProjectAndStoresThere() throws Exception {
+        final XnatProjectdata project = mock(XnatProjectdata.class);
+        when(mockProjectAccess.requireStorableProject(mockUser, PROJECT)).thenReturn(project);
         when(mockStowRsService.storeInstances(eq(mockUser), anyMap(), eq(mockRequest)))
                 .thenReturn(new StowRsResult(Collections.emptySet(), Collections.emptySet(), "[]", 0, null));
 
         final Map<String, String> queryParams = new HashMap<>();
-        queryParams.put(URIManager.PROJECT_ID, "OTHER_PROJECT");
-        queryParams.put(RequestUtil.DEST, "/prearchive/projects/OTHER_PROJECT");
+        queryParams.put(URIManager.PROJECT_ID, PROJECT);
+        queryParams.put(RequestUtil.DEST, "/prearchive/projects/" + PROJECT);
         queryParams.put("strategy", "DirectArchive");
 
         stowRsApi.storeInstances(PROJECT, queryParams, mockRequest);
 
-        verify(mockProjectAccess).requireStorableProject(mockUser, PROJECT);
+        verify(mockProjectAccess).rejectConflictingProject(mockUser, project, queryParams);
         final ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
         verify(mockStowRsService).storeInstances(eq(mockUser), params.capture(), eq(mockRequest));
         assertEquals(PROJECT, params.getValue().get(URIManager.PROJECT_ID));
         assertFalse(params.getValue().containsKey(RequestUtil.DEST));
         assertEquals("DirectArchive", params.getValue().get("strategy"));
+    }
+
+    @Test
+    public void rejectsParametersNamingAnotherProjectWithoutStoring() throws Exception {
+        final XnatProjectdata project = mock(XnatProjectdata.class);
+        when(mockProjectAccess.requireStorableProject(mockUser, PROJECT)).thenReturn(project);
+        doThrow(new BadRequestException("names a different project"))
+                .when(mockProjectAccess).rejectConflictingProject(eq(mockUser), eq(project), anyMap());
+
+        final Map<String, String> queryParams = new HashMap<>();
+        queryParams.put(URIManager.PROJECT_ID, "OTHER_PROJECT");
+        try {
+            stowRsApi.storeInstances(PROJECT, queryParams, mockRequest);
+            fail("Expected BadRequestException");
+        } catch (BadRequestException expected) {
+            assertEquals(400, expected.getHttpStatus());
+        }
+        verify(mockStowRsService, never()).storeInstances(any(), anyMap(), any());
     }
 
     // Note: Full STOW-RS tests require XNAT context and are covered by:

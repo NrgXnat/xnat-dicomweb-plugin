@@ -13,6 +13,7 @@ import io.swagger.annotations.ApiResponses;
 import org.nrg.framework.annotations.XapiRestController;
 import org.nrg.xapi.rest.AbstractXapiRestController;
 import org.nrg.xapi.rest.XapiRequestMapping;
+import org.nrg.xdat.om.XnatProjectdata;
 import org.nrg.xdat.security.services.RoleHolder;
 import org.nrg.xdat.security.services.UserManagementServiceI;
 import org.nrg.xft.security.UserI;
@@ -79,7 +80,7 @@ public class StowRsApi extends AbstractXapiRestController {
     @ApiOperation(value = "Store DICOM instances (STOW-RS)", response = String.class)
     @ApiResponses({
         @ApiResponse(code = 200, message = "Instances stored successfully"),
-        @ApiResponse(code = 400, message = "Invalid request format"),
+        @ApiResponse(code = 400, message = "Invalid request format, or a PROJECT_ID or dest parameter naming another project"),
         @ApiResponse(code = 401, message = "Authentication required"),
         @ApiResponse(code = 403, message = "Insufficient permissions"),
         @ApiResponse(code = 500, message = "Internal server error")
@@ -92,7 +93,9 @@ public class StowRsApi extends AbstractXapiRestController {
         UserI user = getSessionUser();
 
         // Verify the project exists and the user may store into it (read access is not enough)
-        projectAccess.requireStorableProject(user, projectId);
+        final XnatProjectdata project = projectAccess.requireStorableProject(user, projectId);
+        // A PROJECT_ID or dest naming another project is an error, not a redirect
+        projectAccess.rejectConflictingProject(user, project, queryParams);
 
         // Build params from query parameters (including strategy) and the path
         Map<String, Object> params = new HashMap<>();
@@ -100,8 +103,8 @@ public class StowRsApi extends AbstractXapiRestController {
             params.putAll(queryParams);
             logger.debug("Query parameters: {}", queryParams);
         }
-        // The project in the path is the one that was checked. Query parameters can't name another one:
-        // PROJECT_ID is overwritten, and dest (which XNAT reads when PROJECT_ID is absent) is dropped.
+        // The project in the path is the one that was checked, and the parameters can't name another one (above).
+        // PROJECT_ID is set to it, and dest (which XNAT reads when PROJECT_ID is absent) is dropped.
         params.remove(RequestUtil.DEST);
         params.put(URIManager.PROJECT_ID, projectId);
 

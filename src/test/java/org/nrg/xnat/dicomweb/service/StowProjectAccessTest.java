@@ -6,10 +6,12 @@ import org.junit.Test;
 import org.nrg.xdat.om.XnatProjectdata;
 import org.nrg.xft.security.UserI;
 import org.nrg.xnat.DicomObjectIdentifier;
+import org.nrg.xnat.dicomweb.exceptions.BadRequestException;
 import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
 import org.nrg.xnat.helpers.uri.URIManager;
 import org.nrg.xnat.restlet.util.RequestUtil;
 
+import java.net.MalformedURLException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -20,6 +22,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,6 +34,7 @@ public class StowProjectAccessTest {
     private static final String READ_ONLY = "READ_ONLY";
     private static final String WRITABLE  = "WRITABLE";
     private static final String BROKEN    = "BROKEN";
+    private static final String WRITABLE_ALIAS = "WRITABLE_ALIAS";
 
     private final Map<String, XnatProjectdata> readable = new HashMap<>();
     private final Set<String>                  editable = new HashSet<>();
@@ -49,6 +53,7 @@ public class StowProjectAccessTest {
         readable.put(READ_ONLY, project(READ_ONLY));
         readable.put(WRITABLE, project(WRITABLE));
         readable.put(BROKEN, project(BROKEN));
+        readable.put(WRITABLE_ALIAS, readable.get(WRITABLE));
         editable.add(WRITABLE);
 
         access = new StowProjectAccess() {
@@ -63,6 +68,19 @@ public class StowProjectAccessTest {
             @Override
             protected XnatProjectdata findReadableProject(final String idOrAlias, final UserI user) {
                 return readable.get(idOrAlias);
+            }
+
+            @Override
+            protected String requestedProject(final Map<String, Object> params) throws MalformedURLException {
+                // XNAT's URI parser needs a running XNAT; stand in for its dest parsing
+                final Object dest = params.get(RequestUtil.DEST);
+                if (!params.containsKey(URIManager.PROJECT_ID) && dest != null) {
+                    if (!dest.toString().startsWith("/prearchive/projects/")) {
+                        throw new MalformedURLException("bad dest " + dest);
+                    }
+                    return dest.toString().substring("/prearchive/projects/".length());
+                }
+                return super.requestedProject(params);
             }
         };
     }
@@ -153,5 +171,43 @@ public class StowProjectAccessTest {
         final XnatProjectdata project = mock(XnatProjectdata.class);
         when(project.getId()).thenReturn(id);
         return project;
+    }
+
+    @Test
+    public void acceptsParametersNamingTheUrlProjectByIdOrAlias() {
+        final XnatProjectdata project = readable.get(WRITABLE);
+        access.rejectConflictingProject(user, project, new HashMap<String, String>());
+        access.rejectConflictingProject(user, project, singleParam(URIManager.PROJECT_ID, WRITABLE));
+        access.rejectConflictingProject(user, project, singleParam(URIManager.PROJECT_ID, WRITABLE_ALIAS));
+        access.rejectConflictingProject(user, project, singleParam(RequestUtil.DEST, "/prearchive/projects/" + WRITABLE));
+        access.rejectConflictingProject(user, project, singleParam("strategy", "GradualDicomImporter"));
+    }
+
+    @Test
+    public void rejectsParametersNamingAnotherProject() {
+        final XnatProjectdata project = readable.get(WRITABLE);
+        assertBadRequest(project, singleParam(URIManager.PROJECT_ID, READ_ONLY));
+        assertBadRequest(project, singleParam(URIManager.PROJECT_ID, "NO_SUCH_PROJECT"));
+        assertBadRequest(project, singleParam(RequestUtil.DEST, "/prearchive/projects/" + READ_ONLY));
+    }
+
+    @Test
+    public void rejectsADestThatCantBeParsed() {
+        assertBadRequest(readable.get(WRITABLE), singleParam(RequestUtil.DEST, "not a uri"));
+    }
+
+    private void assertBadRequest(final XnatProjectdata project, final Map<String, String> params) {
+        try {
+            access.rejectConflictingProject(user, project, params);
+            fail("Expected a 400 for " + params);
+        } catch (BadRequestException expected) {
+            assertEquals(400, expected.getHttpStatus());
+        }
+    }
+
+    private static Map<String, String> singleParam(final String name, final String value) {
+        final Map<String, String> params = new HashMap<>();
+        params.put(name, value);
+        return params;
     }
 }
