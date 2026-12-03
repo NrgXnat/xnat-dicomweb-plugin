@@ -107,10 +107,10 @@ public class DicomWebPreferenceBean extends AbstractPreferenceBean {
 
     /**
      * Default import strategy for STOW-RS uploads
-     * - DirectArchive: Direct archive writing, bypasses prearchive (default)
-     * - GradualDicomImporter: Full XNAT import pipeline with prearchive
+     * - GradualDicomImporter: Full XNAT import pipeline with prearchive (default)
+     * - DirectArchive: Direct archive writing, bypasses prearchive. Deprecated, as XNAT 1.11 deprecates direct archive
      *
-     * @return Default strategy name (default: DirectArchive)
+     * @return Default strategy name (default: GradualDicomImporter)
      */
     @NrgPreference(property = "dicomweb.defaultStrategy")
     public String getDefaultStrategy() {

@@ -69,8 +69,9 @@ immediately retrievable via QIDO-RS / WADO-RS.
 
 - **GradualDicomImporter** (default) stages files in the prearchive;
   an asynchronous import daemon builds the session.
-- **DirectArchive** writes directly into the archive and debounces
-  the build by `buildDelayMs` (default 5000 ms).
+- **DirectArchive** (deprecated, see 8.2) writes directly into the
+  archive and debounces the build by `buildDelayMs` (default
+  5000 ms).
 
 Round-trip clients that issue STOW then QIDO must poll.
 
@@ -696,12 +697,19 @@ files.
 | Strategy               | Default | Behavior                                                                                       | Requires       |
 |------------------------|---------|------------------------------------------------------------------------------------------------|----------------|
 | `GradualDicomImporter` | Yes     | Standard XNAT import: files staged in prearchive; build is triggered asynchronously by the prearchive daemon. | All versions   |
-| `DirectArchive`        | No      | Files written directly into the archive directory, bypassing prearchive. Build is debounced by `dicomweb.buildDelayMs` (default 5000 ms) to coalesce batched uploads. | XNAT 1.9.1+ |
+| `DirectArchive`        | No      | Deprecated. Files written directly into the archive directory, bypassing prearchive. Build is debounced by `dicomweb.buildDelayMs` (default 5000 ms) to coalesce batched uploads. | XNAT 1.9.1+ |
 
 Selection: `strategy` query parameter or
-`dicomweb.defaultStrategy` preference. If `DirectArchive` is
-selected but the host XNAT does not support it, the plugin falls
-back to `GradualDicomImporter`.
+`dicomweb.defaultStrategy` preference, and `GradualDicomImporter`
+if the preference is blank. If `DirectArchive` is selected but
+the host XNAT does not support it, the plugin falls back to
+`GradualDicomImporter`.
+
+`DirectArchive` is deprecated, as XNAT 1.11 deprecates direct
+archive, and will be removed in a future release. It still works,
+and each request that uses it logs a warning. To archive uploads
+without a manual step, use `GradualDicomImporter` and set the
+project to auto-archive.
 
 Both strategies respond as soon as files are accepted. See 0.5 for
 visibility implications.

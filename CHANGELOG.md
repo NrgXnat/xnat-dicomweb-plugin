@@ -14,6 +14,10 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 - **`getOrCreate` is called directly with the overwrite mode.** The reflection and the 2-argument fallback for XNAT 1.9.x are removed.
 - **dcm4che versions follow the XNAT parent BOM.** `dcm4che-json` is now managed by the parent; `dcm4che-ws-rs` is pinned to 5.35.0 to match XNAT 1.10.2 and is no longer bundled.
 - **Releases publish the deployable plugin jar.** The Maven publication now includes `xnat-dicomweb-plugin-<version>-xpl.jar` (`org.nrg.xnatx.plugins:xnat-dicomweb-plugin:<version>:jar:xpl`), the jar to install in XNAT's `plugins` folder. Before, it carried only the plain jar, which doesn't load as a plugin on its own.
+- **A blank `dicomweb.defaultStrategy` now means `GradualDicomImporter`.** It used to mean `DirectArchive` when XNAT supported it. The shipped default is still `GradualDicomImporter`.
+
+### Deprecated
+- **The `DirectArchive` STOW-RS strategy is deprecated** and will be removed in a future release, as XNAT 1.11 deprecates direct archive. It still works, whether a request asks for it with `?strategy=DirectArchive` or the site's default strategy is set to it. Each request that uses it logs a warning, and the admin settings mark it deprecated. Use `GradualDicomImporter`, the default, and set the project to auto-archive.
 
 ## [1.3.0] - 2026-09-18
 
