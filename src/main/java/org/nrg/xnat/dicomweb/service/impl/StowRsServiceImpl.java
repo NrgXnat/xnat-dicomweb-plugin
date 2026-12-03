@@ -259,6 +259,9 @@ public class StowRsServiceImpl implements StowRsService {
                 logger.warn("No instances were successfully imported, {} failures", failedInstances.size());
                 if (failedInstances.isEmpty()) {
                     throw StowRsException.badRequest("No instances provided for storage");
+                } else if (failedInstances.stream()
+                        .allMatch(failed -> failed.getFailureReason() == FailedInstance.NOT_AUTHORIZED)) {
+                    throw StowRsException.forbidden("Not authorized to store into the target project");
                 } else {
                     throw StowRsException.serverError("All provided instances failed: " + failedInstances.stream()
                             .map(failed -> String.format("instance %d: reason=0x%04X (%s)",

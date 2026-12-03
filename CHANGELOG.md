@@ -5,12 +5,15 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **STOW-RS checks edit access on the target project, as CONFORMANCE.md documents.** Project-scoped STOW-RS returns 403 unless the user is a site admin or can edit the project's session data (owners and members). Site-wide STOW-RS checks the project each instance would be stored in and refuses the ones the user can't edit (failure reason 0x0124), returning 403 if it refuses all of them. The checked project is the one the instance is stored in, even when archive processors run during import (`Custom-Processing=true`). It comes from the URL, the `PROJECT_ID` or `dest` parameter, or the DICOM headers as uploaded, read before archive processors run, so a processor that rewrites a routing tag no longer changes where an instance goes. Instances with no project still go to the Unassigned prearchive, including ones a processor would have routed. Site-wide STOW-RS with `strategy=DirectArchive` and a `PROJECT_ID` the user can't see also returns 403 now, not 500. An error while working out an instance's project fails that instance, not the whole request.
+- **The project in a project-scoped STOW-RS URL decides where the data goes.** A `PROJECT_ID` or `dest` query parameter that names a different project is rejected with 400; before, it silently replaced the URL's project. Each is checked on its own, so a conflicting `dest` is rejected next to a matching `PROJECT_ID`. A parameter naming the URL's project, by ID or alias, is still accepted. The URL itself can now name the project by alias (before, that returned 403); the data is stored under the project's ID.
 - **JPEG-LS / JPEG 2000 thumbnails and snapshots no longer return 404 on XNAT 1.10.2.** The plugin bundled `dcm4che-imageio-opencv` 5.33.1, which was loaded ahead of XNAT's 5.35.0 and fails on Java 21 (`seg is null`). The dependency is removed; XNAT provides the codecs.
 
 ### Changed
 - **Built against XNAT 1.10.2.** This version requires XNAT 1.10.2 or later; use 1.3.x on XNAT 1.9.x.
 - **`getOrCreate` is called directly with the overwrite mode.** The reflection and the 2-argument fallback for XNAT 1.9.x are removed.
 - **dcm4che versions follow the XNAT parent BOM.** `dcm4che-json` is now managed by the parent; `dcm4che-ws-rs` is pinned to 5.35.0 to match XNAT 1.10.2 and is no longer bundled.
+- **Releases publish the deployable plugin jar.** The Maven publication now includes `xnat-dicomweb-plugin-<version>-xpl.jar` (`org.nrg.xnatx.plugins:xnat-dicomweb-plugin:<version>:jar:xpl`), the jar to install in XNAT's `plugins` folder. Before, it carried only the plain jar, which doesn't load as a plugin on its own.
 
 ## [1.3.0] - 2026-09-18
 

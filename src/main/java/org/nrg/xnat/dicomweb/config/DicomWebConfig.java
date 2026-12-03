@@ -1,6 +1,7 @@
 package org.nrg.xnat.dicomweb.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.impl.strategy.DicomImportStrategy;
 import org.nrg.xnat.dicomweb.util.AcceptParamWildcardInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -100,7 +101,8 @@ public class DicomWebConfig {
      * which would cause NoClassDefFoundError on older XNAT versions.
      */
     @Bean(name = "directArchiveStrategy")
-    public DicomImportStrategy directArchiveStrategy(DicomWebPreferenceBean preferenceBean) {
+    public DicomImportStrategy directArchiveStrategy(DicomWebPreferenceBean preferenceBean,
+                                                     StowProjectAccess projectAccess) {
         try {
             Class.forName("org.nrg.xnat.archive.services.DirectArchiveSessionService");
 
@@ -112,7 +114,7 @@ public class DicomWebConfig {
             Class<?> strategyClass = Class.forName(
                     "org.nrg.xnat.dicomweb.service.impl.strategy.DirectArchiveStrategy");
             Object strategy = strategyClass.getConstructors()[0].newInstance(
-                    sessionService, hibernateService, preferenceBean);
+                    sessionService, hibernateService, preferenceBean, projectAccess);
 
             log.info("DirectArchiveSessionService available — enabling DirectArchive strategy");
             return (DicomImportStrategy) strategy;

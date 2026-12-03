@@ -79,6 +79,7 @@ public class SiteWideStowRsApi extends AbstractXapiRestController {
         @ApiResponse(code = 200, message = "Instances stored successfully"),
         @ApiResponse(code = 400, message = "Invalid request format"),
         @ApiResponse(code = 401, message = "Authentication required"),
+        @ApiResponse(code = 403, message = "Every instance was refused because the user can't edit its project"),
         @ApiResponse(code = 404, message = "Site-wide DICOMweb is not enabled"),
         @ApiResponse(code = 500, message = "Internal server error")
     })

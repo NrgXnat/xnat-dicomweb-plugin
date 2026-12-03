@@ -97,6 +97,7 @@ dependencies {
     compileOnly 'org.hibernate.javax.persistence:hibernate-jpa-2.1-api'
     compileOnly 'javax.inject:javax.inject'
     compileOnly "org.nrg.xnat:web"
+    compileOnly "org.nrg:dicom-xnat-util" // DicomObjectIdentifier, for STOW-RS project routing
     compileOnly "org.nrg.xdat:core"
     compileOnly "org.nrg:framework"
     compileOnly "org.nrg:config"
@@ -142,6 +143,7 @@ dependencies {
     testImplementation "org.nrg:framework"
     testImplementation "org.nrg.xdat:core"
     testImplementation "org.nrg.xnat:web"
+    testImplementation "org.nrg:dicom-xnat-util"
     // compileOnly dependencies are not on the test classpath, and the dcm4che artifacts above exclude dcm4che-core
     testImplementation "org.dcm4che:dcm4che-core"
 }
@@ -239,6 +241,9 @@ publishing {
     publications {
         mavenJava(MavenPublication) {
             from components.java
+            // The deployable plugin jar (classifier xpl), with the dependencies XNAT doesn't provide. Sites install
+            // this one; the plain jar alone doesn't load as a plugin.
+            artifact tasks.named("xnatPluginJar")
         }
     }
 

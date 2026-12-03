@@ -114,9 +114,10 @@ object carrying a study-scoped Retrieve URL, Referenced SOP
 Sequence, and Failed SOP Sequence. The plugin does not emit
 `(0008,119A)` Other Failures Sequence. Clients that parse per the
 Store Instances Response Module will see an array where they
-expected an object, and will not find failures that could not be
-associated with a study (they are logged but not included in the
-response).
+expected an object. Failures that can't be associated with a study
+(for example an instance refused before its study was read) are
+listed in one extra array entry that carries only a Failed SOP
+Sequence, with no Retrieve URL.
 
 ### 0.10 QIDO-RS pagination uses `X-Total-Count`, not PS3.18's `Warning: 299`
 
@@ -710,11 +711,28 @@ visibility implications.
 - **Per-project STOW** (`/xapi/dicomweb/projects/{projectId}/studies`):
   the target project is the path parameter. Files whose DICOM
   metadata implies a different project are still routed to the
-  path-specified project.
-- **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin attempts
-  to derive a project from the DICOM data. If no project can be
-  determined, the data is routed to the unassigned prearchive and
-  **not built** (see 0.6 for citation).
+  path-specified project. The path can name the project by ID or
+  alias; the data is stored under the project's ID. A `PROJECT_ID` or
+  `dest` query parameter naming a different project is rejected with
+  400 Bad Request, each parameter checked on its own; one naming the
+  path's project (by ID or alias) is accepted.
+- **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin works out
+  each instance's project the way XNAT's importer does: a `PROJECT_ID`
+  or `dest` query parameter naming a project the caller can see,
+  otherwise the project the site's DICOM object identifier derives
+  from the instance's headers. The headers are read as uploaded,
+  before any archive processor runs. If no project can be determined,
+  the data is routed to the unassigned prearchive and **not built**
+  (see 0.6 for citation), even when an archive processor would have
+  written a project into the headers.
+- **Edit access.** Every instance is stored only in a project the
+  caller can edit (site admin, project owner or member, or
+  `ALL_DATA_ADMIN`; see 5.2). Site-wide STOW checks each instance's
+  project and refuses the ones the caller can't edit, with failure
+  reason `0x0124`. The project that was checked is the one the
+  importer stores into: archive processors that run during import
+  (`Custom-Processing=true`) can change other attributes, but not the
+  project.
 
 ### 8.4 Response
 
@@ -738,9 +756,9 @@ Sequence is not emitted. See 0.9.
 | Status | Meaning                                                                            |
 |--------|------------------------------------------------------------------------------------|
 | 200    | All or some instances accepted (see Referenced/Failed SOP sequences in the body)   |
-| 400    | Malformed multipart body or no DICOM parts                                         |
+| 400    | Malformed multipart body or no DICOM parts; per-project: a `PROJECT_ID` or `dest` query parameter naming a different project, or a `dest` that can't be parsed |
 | 401    | Not authenticated                                                                  |
-| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8)          |
+| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8). Site-wide: every instance was refused because the caller can't edit its project; the body is the plugin's error JSON, not a STOW-RS response. When only some instances are refused, the status is 200 and each refused instance is in a Failed SOP Sequence with failure reason `0x0124` |
 | 500    | Internal failure of the import pipeline                                            |
 
 ---
