@@ -153,7 +153,7 @@ All endpoints are prefixed with `/xapi/dicomweb/projects/{projectId}`
   - Returns STOW-RS response with success/failure status per instance
   - **Strategy Parameter** (optional):
     - `GradualDicomImporter` (default) - Uses XNAT's standard import pipeline with full validation
-    - `DirectWrite` - Direct write to prearchive with automatic session registration via PrearcDatabase API
+    - `DirectArchive` (deprecated) - Writes files straight into the archive, skipping the prearchive. XNAT 1.11 deprecates direct archive, and this strategy will be removed in a future release
     - Both strategies support automatic session registration and archiving
 
 ## Using with OHIF Viewer

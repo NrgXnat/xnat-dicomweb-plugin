@@ -76,7 +76,11 @@ import java.util.concurrent.atomic.AtomicLong;
  *     </ul>
  *   </li>
  * </ol>
+ *
+ * @deprecated XNAT 1.11 deprecates direct archive, and this strategy will be removed in a future release. Use
+ *             {@link GradualDicomImporterStrategy}.
  */
+@Deprecated
 public class DirectArchiveStrategy implements DicomImportStrategy {
 
     private static final Logger logger = LoggerFactory.getLogger(DirectArchiveStrategy.class);

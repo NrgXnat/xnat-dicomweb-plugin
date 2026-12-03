@@ -150,13 +150,14 @@ public class StowRsServiceImpl implements StowRsService {
     /**
      * Select import strategy based on params.
      * Supports query parameter: ?strategy=GradualDicomImporter or ?strategy=DirectArchive
-     * Default: Configured via Admin UI (dicomweb.defaultStrategy preference)
+     * Default: Configured via Admin UI (dicomweb.defaultStrategy preference), or GradualDicomImporter if it's blank.
+     * DirectArchive is deprecated, as XNAT 1.11 deprecates direct archive, and is used only when it's asked for.
      *
      * For site-wide requests (no projectId), GradualDicomImporter is used by default
      * since it integrates with XNAT's DicomObjectIdentifier for project routing.
      * DirectArchive can still be used for site-wide if the project can be resolved.
      */
-    private DicomImportStrategy selectStrategy(Map<String, Object> params) {
+    DicomImportStrategy selectStrategy(Map<String, Object> params) {
         String strategyName = (String) params.get("strategy");
         String projectId = (String) params.get(URIManager.PROJECT_ID);
 
@@ -169,9 +170,7 @@ public class StowRsServiceImpl implements StowRsService {
                 // Use configured default from preferences
                 strategyName = preferenceBean.getDefaultStrategy();
                 if (strategyName == null || strategyName.isEmpty()) {
-                    // Default based on XNAT version capability
-                    strategyName = (directArchiveStrategy != null)
-                            ? "DirectArchive" : "GradualDicomImporter";
+                    strategyName = "GradualDicomImporter";
                 }
                 logger.debug("Using configured default strategy: {}", strategyName);
             }
@@ -193,7 +192,8 @@ public class StowRsServiceImpl implements StowRsService {
                             "falling back to GradualDicomImporter for DICOM-based project routing");
                     return gradualDicomImporterStrategy;
                 }
-                logger.info("Using DirectArchive strategy");
+                logger.warn("STOW-RS to project {} uses the DirectArchive strategy, which is deprecated and will be "
+                        + "removed in a future release. Use GradualDicomImporter.", projectId);
                 return directArchiveStrategy;
             case "GradualDicomImporter":
             default:
