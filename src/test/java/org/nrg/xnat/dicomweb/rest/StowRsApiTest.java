@@ -103,6 +103,7 @@ public class StowRsApiTest {
     @SuppressWarnings("unchecked")
     public void checksTheParametersAgainstTheUrlProjectAndStoresThere() throws Exception {
         final XnatProjectdata project = mock(XnatProjectdata.class);
+        when(project.getId()).thenReturn(PROJECT);
         when(mockProjectAccess.requireStorableProject(mockUser, PROJECT)).thenReturn(project);
         when(mockStowRsService.storeInstances(eq(mockUser), anyMap(), eq(mockRequest)))
                 .thenReturn(new StowRsResult(Collections.emptySet(), Collections.emptySet(), "[]", 0, null));
@@ -120,6 +121,26 @@ public class StowRsApiTest {
         assertEquals(PROJECT, params.getValue().get(URIManager.PROJECT_ID));
         assertFalse(params.getValue().containsKey(RequestUtil.DEST));
         assertEquals("DirectArchive", params.getValue().get("strategy"));
+    }
+
+    /**
+     * The strategies, the Retrieve URLs and QIDO/WADO look projects up by ID, so an alias in the URL is passed on as
+     * the project's ID.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void storesUnderTheProjectIdWhenTheUrlHasAnAlias() throws Exception {
+        final XnatProjectdata project = mock(XnatProjectdata.class);
+        when(project.getId()).thenReturn(PROJECT);
+        when(mockProjectAccess.requireStorableProject(mockUser, "ALIAS_OF_PROJECT")).thenReturn(project);
+        when(mockStowRsService.storeInstances(eq(mockUser), anyMap(), eq(mockRequest)))
+                .thenReturn(new StowRsResult(Collections.emptySet(), Collections.emptySet(), "[]", 0, null));
+
+        stowRsApi.storeInstances("ALIAS_OF_PROJECT", new HashMap<>(), mockRequest);
+
+        final ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
+        verify(mockStowRsService).storeInstances(eq(mockUser), params.capture(), eq(mockRequest));
+        assertEquals(PROJECT, params.getValue().get(URIManager.PROJECT_ID));
     }
 
     @Test

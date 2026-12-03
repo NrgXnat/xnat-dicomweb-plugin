@@ -893,10 +893,11 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
         try {
             XnatProjectdata project = XnatProjectdata.getXnatProjectdatasById(projectId, user, false);
             if (project == null) {
+                // Refused like a project the user can read but not edit, so a missing project and one the user
+                // can't see get the same 403 (0x0124), as on the project-scoped endpoint
                 logger.error("Project '{}' not found or user '{}' does not have access",
                         projectId, user.getUsername());
-                failedInstances.add(FailedInstance.processingFailure(-1,
-                        "Project '" + projectId + "' not found or access denied"));
+                failedInstances.add(FailedInstance.notAuthorized(-1, null, null));
                 return null;
             }
             if (!projectAccess.canStore(user, project.getId())) {

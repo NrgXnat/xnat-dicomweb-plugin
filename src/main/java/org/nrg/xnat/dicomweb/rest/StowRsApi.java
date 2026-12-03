@@ -104,9 +104,10 @@ public class StowRsApi extends AbstractXapiRestController {
             logger.debug("Query parameters: {}", queryParams);
         }
         // The project in the path is the one that was checked, and the parameters can't name another one (above).
-        // PROJECT_ID is set to it, and dest (which XNAT reads when PROJECT_ID is absent) is dropped.
+        // PROJECT_ID is set to its ID, even when the path has an alias: the strategies, the Retrieve URLs and
+        // QIDO/WADO look projects up by ID. dest (which XNAT reads when PROJECT_ID is absent) is dropped.
         params.remove(RequestUtil.DEST);
-        params.put(URIManager.PROJECT_ID, projectId);
+        params.put(URIManager.PROJECT_ID, project.getId());
 
         // Store instances using selected strategy
         StowRsResult result = stowRsService.storeInstances(user, params, request);

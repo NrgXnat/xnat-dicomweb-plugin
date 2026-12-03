@@ -711,19 +711,23 @@ visibility implications.
 - **Per-project STOW** (`/xapi/dicomweb/projects/{projectId}/studies`):
   the target project is the path parameter. Files whose DICOM
   metadata implies a different project are still routed to the
-  path-specified project. A `PROJECT_ID` or `dest` query parameter
-  naming a different project is rejected with 400 Bad Request; one
-  naming the path's project (by ID or alias) is accepted.
+  path-specified project. The path can name the project by ID or
+  alias; the data is stored under the project's ID. A `PROJECT_ID` or
+  `dest` query parameter naming a different project is rejected with
+  400 Bad Request, each parameter checked on its own; one naming the
+  path's project (by ID or alias) is accepted.
 - **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin works out
   each instance's project the way XNAT's importer does: a `PROJECT_ID`
   or `dest` query parameter naming a project the caller can see,
   otherwise the project the site's DICOM object identifier derives
-  from the instance's headers. If no project can be determined, the
-  data is routed to the unassigned prearchive and **not built** (see
-  0.6 for citation).
+  from the instance's headers. The headers are read as uploaded,
+  before any archive processor runs. If no project can be determined,
+  the data is routed to the unassigned prearchive and **not built**
+  (see 0.6 for citation), even when an archive processor would have
+  written a project into the headers.
 - **Edit access.** Every instance is stored only in a project the
   caller can edit (site admin, project owner or member, or
-  `ALL_DATA_ADMIN`; see 0.8). Site-wide STOW checks each instance's
+  `ALL_DATA_ADMIN`; see 5.2). Site-wide STOW checks each instance's
   project and refuses the ones the caller can't edit, with failure
   reason `0x0124`. The project that was checked is the one the
   importer stores into: archive processors that run during import

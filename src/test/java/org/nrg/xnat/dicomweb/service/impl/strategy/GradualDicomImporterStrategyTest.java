@@ -107,7 +107,7 @@ public class GradualDicomImporterStrategyTest {
         strategy.importInstances(user, parts(1), params, prearchiveUris, successes, failures);
 
         final ArgumentCaptor<Map<String, Object>> importParams = ArgumentCaptor.forClass(Map.class);
-        final ArgumentCaptor<Object> identifier = ArgumentCaptor.forClass(Object.class);
+        final ArgumentCaptor<DicomObjectIdentifier<XnatProjectdata>> identifier = ArgumentCaptor.forClass(DicomObjectIdentifier.class);
         verify(strategy).importInstance(eq(user), any(), eq(0), importParams.capture(), identifier.capture());
         // No project parameter the importer could use instead of the identifier
         assertFalse(importParams.getValue().containsKey(URIManager.PROJECT_ID));
@@ -121,12 +121,13 @@ public class GradualDicomImporterStrategyTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     public void pinsAnUnroutedInstanceToUnassigned() throws Exception {
         when(access.resolveTargetProjectId(eq(user), anyMap(), any(), any())).thenReturn(null);
 
         strategy.importInstances(user, parts(1), new HashMap<>(), prearchiveUris, successes, failures);
 
-        final ArgumentCaptor<Object> identifier = ArgumentCaptor.forClass(Object.class);
+        final ArgumentCaptor<DicomObjectIdentifier<XnatProjectdata>> identifier = ArgumentCaptor.forClass(DicomObjectIdentifier.class);
         verify(strategy).importInstance(eq(user), any(), eq(0), anyMap(), identifier.capture());
         assertTrue(identifier.getValue() instanceof PinnedProjectIdentifier);
         assertNull(((PinnedProjectIdentifier) identifier.getValue()).getProject(null));
@@ -144,6 +145,8 @@ public class GradualDicomImporterStrategyTest {
         assertEquals(1, failures.size());
         assertEquals(0, failures.get(0).getInstanceIndex());
         assertEquals(FailedInstance.PROCESSING_FAILURE, failures.get(0).getFailureReason());
+        // The response can say which instance failed
+        assertTrue(failures.get(0).hasSopUids());
         verify(strategy, times(1)).importInstance(eq(user), any(), eq(1), anyMap(), any());
         assertEquals(1, successes.size());
     }

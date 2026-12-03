@@ -147,15 +147,15 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
                 } catch (ClientException | ServerException | RuntimeException e) {
                     // Fail this instance only, as the importer itself does when it can't work out the project
                     logger.error("Cannot determine the target project for instance {}: {}", i, e.getMessage(), e);
-                    failedInstances.add(FailedInstance.processingFailure(i,
-                            "Cannot determine the target project: " + e.getMessage()));
+                    failedInstances.add(FailedInstance.processingFailure(i, instanceInfo.sopClassUid,
+                            instanceInfo.sopInstanceUid, "Cannot determine the target project: " + e.getMessage()));
                     continue;
                 }
                 // Pin the checked project: the importer gets no project parameters and an identifier that returns
                 // exactly this project (or none, for Unassigned), so neither its archive processors nor its
                 // project cache can send the instance anywhere else.
                 final Map<String, Object> importParams = StowProjectAccess.withoutProjectParams(params);
-                final Object pinnedIdentifier = new PinnedProjectIdentifier(
+                final PinnedProjectIdentifier pinnedIdentifier = new PinnedProjectIdentifier(
                         (DicomObjectIdentifier<XnatProjectdata>) identifier, target);
 
                 List<String> importedUris = importInstance(user, part, i, importParams, pinnedIdentifier);
@@ -189,7 +189,7 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
      * Import a single DICOM instance using GradualDicomImporter.
      */
     List<String> importInstance(UserI user, MultipartPart part, int index,
-                                         Map<String, Object> params, Object identifier)
+                                         Map<String, Object> params, DicomObjectIdentifier<XnatProjectdata> identifier)
             throws ServerException, ClientException {
 
         FileWriterWrapperI fw = new InputStreamFileWriterWrapper(part, index);
@@ -201,9 +201,7 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
             fw,
             params
         );
-
-        // Set the DICOM object identifier
-        setDicomObjectIdentifier(importer, identifier);
+        importer.setIdentifier(identifier);
 
         // Import and return URIs
         try {
@@ -280,29 +278,6 @@ public class GradualDicomImporterStrategy implements DicomImportStrategy {
                     (DicomObjectIdentifier<XnatProjectdata>) identifier);
         } catch (MalformedURLException e) {
             throw new ClientException("Invalid dest parameter: " + e.getMessage(), e);
-        }
-    }
-
-    /**
-     * Set DICOM object identifier using reflection.
-     */
-    private void setDicomObjectIdentifier(GradualDicomImporter importer, Object identifier) throws ServerException {
-        try {
-            java.lang.reflect.Method setIdentifierMethod = null;
-            for (java.lang.reflect.Method method : importer.getClass().getMethods()) {
-                if ("setIdentifier".equals(method.getName()) && method.getParameterCount() == 1) {
-                    setIdentifierMethod = method;
-                    break;
-                }
-            }
-            if (setIdentifierMethod != null) {
-                setIdentifierMethod.invoke(importer, identifier);
-            } else {
-                logger.warn("Could not find setIdentifier method on GradualDicomImporter");
-            }
-        } catch (Exception e) {
-            logger.error("Failed to set DicomObjectIdentifier bean", e);
-            throw new ServerException("DICOM import configuration error: " + e.getMessage(), e);
         }
     }
 

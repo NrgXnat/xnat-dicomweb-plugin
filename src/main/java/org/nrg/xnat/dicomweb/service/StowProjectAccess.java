@@ -14,7 +14,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.net.MalformedURLException;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -29,6 +32,9 @@ import java.util.Map;
 public class StowProjectAccess {
 
     private static final Logger logger = LoggerFactory.getLogger(StowProjectAccess.class);
+
+    /** The request parameters that name a project for XNAT's importers. */
+    private static final List<String> PROJECT_PARAMS = Arrays.asList(URIManager.PROJECT_ID, RequestUtil.DEST);
 
     /**
      * Returns the project named in a project-scoped STOW-RS request if the user may store into it.
@@ -52,9 +58,10 @@ public class StowProjectAccess {
     /**
      * Rejects a project-scoped STOW-RS request whose query parameters name a different project than its URL.
      * {@code PROJECT_ID} and {@code dest} used to override the URL's project; they no longer do, and a request that
-     * relies on that gets a 400 rather than having its data stored somewhere it didn't ask for. A parameter naming
-     * the URL's project, by ID or alias, is accepted. The message is the same whether or not the named project
-     * exists or is visible to the user.
+     * relies on that gets a 400 rather than having its data stored somewhere it didn't ask for. Each parameter is
+     * checked on its own, so a {@code dest} naming another project is rejected even next to a matching
+     * {@code PROJECT_ID}. A parameter naming the URL's project, by ID or alias, is accepted. The message is the same
+     * whether or not the named project exists or is visible to the user.
      *
      * @param project the project in the URL, as returned by {@link #requireStorableProject(UserI, String)}
      *
@@ -64,24 +71,35 @@ public class StowProjectAccess {
         if (params == null || params.isEmpty()) {
             return;
         }
-        final String requested;
-        try {
-            requested = requestedProject(new HashMap<String, Object>(params));
-        } catch (MalformedURLException | RuntimeException e) {
-            throw new BadRequestException(RequestUtil.DEST, "can't be parsed");
+        // XNAT reads dest only when PROJECT_ID is absent, so checking only the project it would use would let a
+        // conflicting dest through next to a matching PROJECT_ID.
+        for (final String name : PROJECT_PARAMS) {
+            if (!params.containsKey(name)) {
+                continue;
+            }
+            final String requested;
+            try {
+                requested = requestedProject(Collections.<String, Object>singletonMap(name, params.get(name)));
+            } catch (MalformedURLException | RuntimeException e) {
+                throw new BadRequestException(name, "can't be parsed");
+            }
+            if (requested == null || namesProject(user, project, requested)) {
+                continue;
+            }
+            logger.warn("User '{}' sent project-scoped STOW-RS for '{}' with {} naming project '{}'; rejecting",
+                    user.getUsername(), project.getId(), name, requested);
+            throw new BadRequestException("The PROJECT_ID or dest parameter names a different project than the URL ('"
+                    + project.getId() + "'). Data is stored in the project in the URL; remove the parameter, or use "
+                    + "that project's URL.");
         }
-        if (requested == null || requested.equals(project.getId())) {
-            return;
+    }
+
+    private boolean namesProject(final UserI user, final XnatProjectdata project, final String idOrAlias) {
+        if (idOrAlias.equals(project.getId())) {
+            return true;
         }
-        final XnatProjectdata named = findReadableProject(requested, user);
-        if (named != null && project.getId().equals(named.getId())) {
-            return;
-        }
-        logger.warn("User '{}' sent project-scoped STOW-RS for '{}' with parameters naming project '{}'; rejecting",
-                user.getUsername(), project.getId(), requested);
-        throw new BadRequestException("The PROJECT_ID or dest parameter names a different project than the URL ('"
-                + project.getId() + "'). Data is stored in the project in the URL; remove the parameter, or use that "
-                + "project's URL.");
+        final XnatProjectdata named = findReadableProject(idOrAlias, user);
+        return named != null && project.getId().equals(named.getId());
     }
 
     /**
@@ -142,8 +160,7 @@ public class StowProjectAccess {
      */
     public static Map<String, Object> withoutProjectParams(final Map<String, Object> params) {
         final Map<String, Object> stripped = new HashMap<>(params);
-        stripped.remove(URIManager.PROJECT_ID);
-        stripped.remove(RequestUtil.DEST);
+        PROJECT_PARAMS.forEach(stripped::remove);
         return stripped;
     }
 

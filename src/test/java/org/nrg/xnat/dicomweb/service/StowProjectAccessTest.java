@@ -196,6 +196,30 @@ public class StowProjectAccessTest {
         assertBadRequest(readable.get(WRITABLE), singleParam(RequestUtil.DEST, "not a uri"));
     }
 
+    /**
+     * XNAT reads dest only when PROJECT_ID is absent, so each parameter is checked on its own.
+     */
+    @Test
+    public void rejectsADestNamingAnotherProjectNextToAMatchingProjectId() {
+        final Map<String, String> params = singleParam(URIManager.PROJECT_ID, WRITABLE);
+        params.put(RequestUtil.DEST, "/prearchive/projects/" + READ_ONLY);
+        assertBadRequest(readable.get(WRITABLE), params);
+    }
+
+    @Test
+    public void rejectsADestThatCantBeParsedNextToAMatchingProjectId() {
+        final Map<String, String> params = singleParam(URIManager.PROJECT_ID, WRITABLE);
+        params.put(RequestUtil.DEST, "not a uri");
+        assertBadRequest(readable.get(WRITABLE), params);
+    }
+
+    @Test
+    public void acceptsAProjectIdAndADestThatBothNameTheUrlProject() {
+        final Map<String, String> params = singleParam(URIManager.PROJECT_ID, WRITABLE_ALIAS);
+        params.put(RequestUtil.DEST, "/prearchive/projects/" + WRITABLE);
+        access.rejectConflictingProject(user, readable.get(WRITABLE), params);
+    }
+
     private void assertBadRequest(final XnatProjectdata project, final Map<String, String> params) {
         try {
             access.rejectConflictingProject(user, project, params);
