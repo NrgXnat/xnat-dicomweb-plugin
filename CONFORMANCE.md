@@ -707,9 +707,9 @@ the host XNAT does not support it, the plugin falls back to
 
 `DirectArchive` is deprecated, as XNAT 1.11 deprecates direct
 archive, and will be removed in a future release. It still works,
-and each request that uses it logs a warning. To archive uploads
-without a manual step, use `GradualDicomImporter` and set the
-project to auto-archive.
+and each request that uses it logs a warning. Use
+`GradualDicomImporter`, which archives each session it stores in
+a project, so the project's auto-archive setting isn't needed.
 
 Both strategies respond as soon as files are accepted. See 0.5 for
 visibility implications.
