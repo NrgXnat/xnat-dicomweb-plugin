@@ -3,9 +3,9 @@
 ## XNAT DICOMweb Plugin
 
 **Product:** XNAT DICOMweb Plugin
-**Version:** 1.3.0-SNAPSHOT
+**Version:** 2.0.0
 **DICOM Standard reference:** PS3.18
-**Date:** 2026-07-08
+**Date:** 2026-12-03
 
 ---
 
