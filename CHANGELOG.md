@@ -344,11 +344,9 @@ Built against XNAT 1.9.3, for JDK 8.
 
 | Component | Version | Status |
 |-----------|---------|--------|
-| XNAT | 1.9.0+ | ✅ Tested |
-| XNAT | 1.8.x | ⚠️ Should work |
-| XNAT | 1.7.x | ❌ Not tested |
-| Java | 8 | ✅ Tested |
-| Java | 11+ | ✅ Compatible |
+| XNAT | 1.10.2+ | ✅ Tested on 1.10.2.1 (plugin 2.0.0) |
+| XNAT | 1.9.x | ❌ Use plugin 1.3.x |
+| Java | 21 | ✅ Required by XNAT 1.10 (the plugin's classes are Java 8 bytecode) |
 | OHIF | v3.x | ✅ Tested |
 | VolView | 5.x | ✅ Tested |
 | Weasis | 4.x | ✅ Compatible |
