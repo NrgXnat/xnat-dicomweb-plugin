@@ -30,7 +30,7 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 - **A blank `dicomweb.defaultStrategy` now means `GradualDicomImporter`.** It used to mean `DirectArchive` when XNAT supported it. The shipped default is still `GradualDicomImporter`.
 
 ### Deprecated
-- **The `DirectArchive` STOW-RS strategy is deprecated** and will be removed in a future release, as XNAT 1.11 deprecates direct archive. It still works, whether a request asks for it with `?strategy=DirectArchive` or the site's default strategy is set to it. Each request that uses it logs a warning, and the admin settings mark it deprecated. Use `GradualDicomImporter`, the default. It archives each session it stores in a project, so the project's auto-archive setting isn't needed.
+- **The `DirectArchive` STOW-RS strategy is deprecated** and will be removed in a future release. It still works, whether a request asks for it with `?strategy=DirectArchive` or the site's default strategy is set to it. Each request that uses it logs a warning, and the admin settings mark it deprecated. Use `GradualDicomImporter`, the default. It archives each session it stores in a project, so the project's auto-archive setting isn't needed.
 
 ## [1.3.0] - 2026-09-10
 
