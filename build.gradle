@@ -15,7 +15,9 @@ plugins {
 }
 
 group = "org.nrg.xnatx.plugins"
-version = "1.4.0-SNAPSHOT"
+// The release workflows (NrgXnat/xnat-ci-workflows) read and rewrite this line. Keep the form `version "X"`, with
+// no "=" and nothing after the closing quote, even though Gradle 8.14 warns that this syntax is deprecated.
+version "2.0.0-SNAPSHOT"
 description = "XNAT DICOMweb Plugin"
 
 repositories {
