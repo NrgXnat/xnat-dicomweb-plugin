@@ -2,7 +2,7 @@
 
 All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-04
 
 ### Upgrade notes
 - **Requires XNAT 1.10.2 or later.** XNAT 1.9 sites stay on 1.3.x.
@@ -302,53 +302,13 @@ Built against XNAT 1.9.3, for JDK 8.
 - Documentation files: 8
 - Lines of code: ~2,500
 
-## Future Enhancements
-
-### Planned for v1.1.0
-- Query parameter support (PatientName, StudyDate filters)
-- Pagination (limit/offset parameters)
-- Response caching for better performance
-- Metrics and monitoring
-
-### Planned for v1.2.0
-- Frame-level retrieval
-- Rendered image formats (JPEG, PNG)
-- Thumbnail generation
-- Bulk data handling improvements
-
-### Planned for v2.0.0
-- STOW-RS (Store) support
-- UPS (Unified Procedure Step) support
-- Worklist support
-- WebSocket notifications
-
-## Migration Notes
-
-### From Stub Implementation
-- Replace stub with working implementation
-- Test with real XNAT data
-- Verify archive path configuration
-- Check database indexes
-
-### From XNAT 1.8.x
-- API compatible, minor testing recommended
-- Data model differences minimal
-- Archive structure unchanged
-
-### From XNAT 1.7.x
-- Significant data model changes
-- Extensive testing required
-- May need code modifications
-
 ## Compatibility Matrix
 
 | Component | Version | Status |
 |-----------|---------|--------|
-| XNAT | 1.9.0+ | ✅ Tested |
-| XNAT | 1.8.x | ⚠️ Should work |
-| XNAT | 1.7.x | ❌ Not tested |
-| Java | 8 | ✅ Tested |
-| Java | 11+ | ✅ Compatible |
+| XNAT | 1.10.2+ | ✅ Tested on 1.10.2.1 (plugin 2.0.0) |
+| XNAT | 1.9.x | ❌ Use plugin 1.3.x |
+| Java | 21 | ✅ Required by XNAT 1.10 (the plugin's classes are Java 8 bytecode) |
 | OHIF | v3.x | ✅ Tested |
 | VolView | 5.x | ✅ Tested |
 | Weasis | 4.x | ✅ Compatible |
