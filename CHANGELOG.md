@@ -2,7 +2,7 @@
 
 All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - YYYY-MM-DD
 
 ### Upgrade notes
 - **Requires XNAT 1.10.2 or later.** XNAT 1.9 sites stay on 1.3.x.
