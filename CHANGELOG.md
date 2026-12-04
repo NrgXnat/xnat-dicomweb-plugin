@@ -5,7 +5,7 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 ## [Unreleased]
 
 ### Upgrade notes
-- **Requires XNAT 1.10.x, 1.10.2 or later.** XNAT 1.9 sites stay on 1.3.x. XNAT 1.11 needs a later release.
+- **Requires XNAT 1.10.2 or later.** XNAT 1.9 sites stay on 1.3.x.
 - **STOW-RS enforces the edit-access requirement documented in CONFORMANCE.md.** Storing into a project needs site admin, project owner or member, or all-data admin rights; other users get 403 and nothing is stored. **Action:** a client that stored with an account holding only read access needs an account that is a member or owner of the target project.
 - **On a project-scoped STOW-RS URL, the URL decides the project.** A `PROJECT_ID` or `dest` query parameter naming a different project gets 400. **Action:** send each upload to its target project's URL.
 - **Site-wide STOW-RS takes each instance's project from its DICOM headers as uploaded,** before `AfterDicomRead` archive processors run. **Action:** a site that relies on such a processor to route site-wide uploads will find them in the Unassigned prearchive; send `PROJECT_ID`, or use the project-scoped URL.
@@ -23,7 +23,7 @@ All notable changes to the XNAT DICOMweb Plugin will be documented in this file.
 - **`StudyTime` second 60 is accepted only in minute 59, where a leap second can fall.** (PLUGINS-364)
 
 ### Changed
-- **Built against XNAT 1.10.2, with JDK 21.** Requires XNAT 1.10.x, 1.10.2 or later (see Upgrade notes). The plugin's classes are still Java 8 bytecode.
+- **Built against XNAT 1.10.2, with JDK 21.** Requires XNAT 1.10.2 or later (see Upgrade notes). The plugin's classes are still Java 8 bytecode.
 - **`getOrCreate` is called directly with the overwrite mode.** The reflection and the 2-argument fallback for XNAT 1.9.x are removed.
 - **dcm4che versions follow the XNAT parent BOM.** `dcm4che-json` is now managed by the parent; `dcm4che-ws-rs` is pinned to 5.35.0 to match XNAT 1.10.2 and is no longer bundled.
 - **Releases publish the deployable plugin jar.** The Maven publication now includes `xnat-dicomweb-plugin-<version>-xpl.jar` (`org.nrg.xnatx.plugins:xnat-dicomweb-plugin:<version>:jar:xpl`), the jar to install in XNAT's `plugins` folder. Before, it carried only the plain jar, which doesn't load as a plugin on its own.

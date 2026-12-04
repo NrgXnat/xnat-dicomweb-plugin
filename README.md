@@ -194,7 +194,7 @@ The plugin uses XNAT's built-in authentication. Users must be authenticated with
 
 ## Requirements
 
-- XNAT 1.10.x, 1.10.2 or later (plugin 2.0.0+). Use plugin 1.3.x for XNAT 1.9.x. XNAT 1.11 needs a later plugin release.
+- XNAT 1.10.2 or later (plugin 2.0.0+). Use plugin 1.3.x for XNAT 1.9.x.
 - Java 21, as XNAT 1.10 requires (the plugin's classes are Java 8 bytecode)
 - DICOM data stored in XNAT with proper StudyInstanceUID, SeriesInstanceUID, and SOPInstanceUID
 - XNAT archive path (defaults to `/data/xnat/archive`, configurable via `xnat.archive` system property)
