@@ -5,7 +5,7 @@
 **Product:** XNAT DICOMweb Plugin
 **Version:** 2.0.0
 **DICOM Standard reference:** PS3.18
-**Date:** YYYY-MM-DD
+**Date:** 2026-12-04
 
 ---
 
