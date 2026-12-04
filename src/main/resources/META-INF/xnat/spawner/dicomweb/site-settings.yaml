@@ -177,11 +177,12 @@ dicomwebConfigPanel:
             element:
                 title: Select the default strategy for STOW-RS uploads
             options:
-                DirectArchive: "DirectArchive"
                 GradualDicomImporter: "GradualDicomImporter"
+                DirectArchive: "DirectArchive (deprecated)"
             description: >
                 Default import strategy for STOW-RS uploads. Can be overridden per-request with ?strategy= parameter.
-                DirectArchive writes files directly to the archive. GradualDicomImporter routes through the prearchive.
+                GradualDicomImporter routes through the prearchive. DirectArchive writes files directly to the archive;
+                it is deprecated, as XNAT 1.11 deprecates direct archive, and will be removed in a future release.
 
         buildDelayMs:
             kind: panel.input.text

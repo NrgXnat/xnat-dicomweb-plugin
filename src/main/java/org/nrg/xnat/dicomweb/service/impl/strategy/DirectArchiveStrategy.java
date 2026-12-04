@@ -16,6 +16,7 @@ import org.nrg.xnat.archive.services.DirectArchiveSessionService;
 import org.nrg.xnat.archive.services.DirectArchiveSessionHibernateService;
 import org.nrg.xnat.dicomweb.parser.Mime4jHybridParser.MultipartPart;
 import org.nrg.xnat.dicomweb.service.FailedInstance;
+import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.StowRsImportResult;
 import org.nrg.xnat.dicomweb.service.SuccessfulInstance;
 import org.nrg.xnat.dicomweb.config.DicomWebPreferenceBean;
@@ -75,7 +76,11 @@ import java.util.concurrent.atomic.AtomicLong;
  *     </ul>
  *   </li>
  * </ol>
+ *
+ * @deprecated XNAT 1.11 deprecates direct archive, and this strategy will be removed in a future release. Use
+ *             {@link GradualDicomImporterStrategy}.
  */
+@Deprecated
 public class DirectArchiveStrategy implements DicomImportStrategy {
 
     private static final Logger logger = LoggerFactory.getLogger(DirectArchiveStrategy.class);
@@ -125,6 +130,8 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
 
     private final DicomWebPreferenceBean preferenceBean;
 
+    private final StowProjectAccess projectAccess;
+
     /** Per-study last activity timestamp for deferred build scheduling. */
     private final ConcurrentHashMap<String, AtomicLong> lastActivityTime = new ConcurrentHashMap<>();
 
@@ -149,10 +156,12 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
 
     public DirectArchiveStrategy(DirectArchiveSessionService directArchiveSessionService,
                                   DirectArchiveSessionHibernateService directArchiveSessionHibernateService,
-                                  DicomWebPreferenceBean preferenceBean) {
+                                  DicomWebPreferenceBean preferenceBean,
+                                  StowProjectAccess projectAccess) {
         this.directArchiveSessionService = directArchiveSessionService;
         this.directArchiveSessionHibernateService = directArchiveSessionHibernateService;
         this.preferenceBean = preferenceBean;
+        this.projectAccess = projectAccess;
         this.supportsOverwriteMode = detectOverwriteSupport();
     }
 
@@ -634,42 +643,14 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
         SessionData initialize = buildSessionData(project, studyUid, firstInstance, timestamp, params);
 
         AtomicBoolean isNew = new AtomicBoolean();
-        SessionData session = invokeGetOrCreate(initialize, isNew, params);
+        String overwriteMode = (String) params.getOrDefault("overwrite", "append");
+        SessionData session = directArchiveSessionService.getOrCreate(initialize, isNew, overwriteMode);
 
         logger.info("{} DirectArchiveSession: {}",
                    isNew.get() ? "Created new" : "Using existing",
                    session.getSessionDataTriple());
 
         return session;
-    }
-
-    /**
-     * Invoke DirectArchiveSessionService.getOrCreate, handling the signature difference between
-     * XNAT versions (2-arg in 1.9.3-RC, 3-arg with overwriteMode in later versions).
-     */
-    private SessionData invokeGetOrCreate(SessionData initialize, AtomicBoolean isNew,
-                                           Map<String, Object> params) throws ArchivingException {
-        // Try 3-arg version first (newer XNAT with overwrite support)
-        try {
-            java.lang.reflect.Method method = directArchiveSessionService.getClass()
-                    .getMethod("getOrCreate", SessionData.class, AtomicBoolean.class, String.class);
-            String overwriteMode = (String) params.getOrDefault("overwrite", "append");
-            return (SessionData) method.invoke(directArchiveSessionService, initialize, isNew, overwriteMode);
-        } catch (NoSuchMethodException e) {
-            // Fall back to 2-arg version (older XNAT)
-            logger.debug("Using 2-arg getOrCreate (overwrite mode not supported by this XNAT version)");
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof ArchivingException) {
-                throw (ArchivingException) cause;
-            }
-            throw new ArchivingException(cause != null ? cause.getMessage() : e.getMessage());
-        } catch (Exception e) {
-            throw new ArchivingException("Failed to invoke getOrCreate: " + e.getMessage());
-        }
-
-        // 2-arg fallback
-        return directArchiveSessionService.getOrCreate(initialize, isNew);
     }
 
     /**
@@ -916,10 +897,17 @@ public class DirectArchiveStrategy implements DicomImportStrategy {
         try {
             XnatProjectdata project = XnatProjectdata.getXnatProjectdatasById(projectId, user, false);
             if (project == null) {
+                // Refused like a project the user can read but not edit, so a missing project and one the user
+                // can't see get the same 403 (0x0124), as on the project-scoped endpoint
                 logger.error("Project '{}' not found or user '{}' does not have access",
                         projectId, user.getUsername());
-                failedInstances.add(FailedInstance.processingFailure(-1,
-                        "Project '" + projectId + "' not found or access denied"));
+                failedInstances.add(FailedInstance.notAuthorized(-1, null, null));
+                return null;
+            }
+            if (!projectAccess.canStore(user, project.getId())) {
+                logger.warn("User '{}' can read project '{}' but may not store into it",
+                        user.getUsername(), project.getId());
+                failedInstances.add(FailedInstance.notAuthorized(-1, null, null));
                 return null;
             }
             return project;

@@ -35,6 +35,13 @@ import java.util.Map;
  * <p>Only the parameters enumerated in the plugin's QIDO-RS
  * conformance table (CONFORMANCE &sect;6.2) are recognized; anything
  * else is logged at debug and dropped.
+ *
+ * <p>Values of recognized parameters whose VR constrains their syntax
+ * are validated here, at the REST boundary, by
+ * {@link DicomQueryValueValidator}. This is deliberate: it is the one
+ * point every QIDO-RS endpoint passes through, and it sits outside
+ * the query-execution error handling, so a malformed value surfaces
+ * as HTTP 400 rather than being swallowed into an empty result set.
  */
 public final class QidoQueryParamParser {
 
@@ -122,10 +129,54 @@ public final class QidoQueryParamParser {
                 log.debug("Unsupported query parameter: {}", key);
                 continue;
             }
-            attrs.setString(info.tag, info.vr, value);
+            // Store the normalized form, not the raw one: the query
+            // builder re-reads these attributes and re-parses them, so
+            // stripping padding here keeps it and the validator looking
+            // at the same value.
+            String filterValue = normalizeValue(value, info.vr);
+            if (!isApplicableFilter(key, filterValue, info.vr)) {
+                continue;
+            }
+            attrs.setString(info.tag, info.vr, filterValue);
         }
         log.debug("Parsed {} query parameters into DICOM attributes", attrs.size());
         return attrs;
+    }
+
+    // Validate values whose VR constrains their syntax, so that a
+    // malformed date or time is reported as HTTP 400 here rather than
+    // silently degrading into an empty or unfiltered result set
+    // downstream. Returns false when the value denotes Universal
+    // Matching, in which case the parameter is dropped rather than
+    // carried into the query as a filter.
+    // Drop trailing SPACE padding from DA and TM values. DICOM pads
+    // string values to an even byte count, so a client that copies a
+    // value out of a data element and into a URL can legitimately send
+    // one — `?StudyDate=20250115%20`, or `?StudyDate=20250101-%20` for
+    // the odd-length open-ended range form. The padding carries no
+    // meaning (PS3.5 §6.2).
+    //
+    // Attributes.setString would trim it anyway — dcm4che trims both
+    // ends of a string VR — but that happens at storage, after
+    // validation has already run and possibly rejected the value. We
+    // normalize here so the validator judges the same string the query
+    // builder will later see. Note the asymmetry with dcm4che is
+    // deliberate: it trims leading spaces too, whereas PS3.5 does not
+    // allow them, so validation rejects those before storage can
+    // quietly make them disappear.
+    private static String normalizeValue(String value, VR vr) {
+        return (vr == VR.DA || vr == VR.TM)
+                ? DicomDateTimeValues.stripTrailingPadding(value) : value;
+    }
+
+    private static boolean isApplicableFilter(String key, String value, VR vr) {
+        if (vr == VR.DA) {
+            return DicomQueryValueValidator.validateDate(key, value);
+        }
+        if (vr == VR.TM) {
+            return DicomQueryValueValidator.validateTime(key, value);
+        }
+        return true;
     }
 
     // Lower-case and strip parentheses / commas so that the

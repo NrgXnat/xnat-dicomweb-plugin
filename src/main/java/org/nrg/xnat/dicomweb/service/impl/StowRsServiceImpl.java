@@ -33,7 +33,6 @@ import org.nrg.xnat.helpers.prearchive.PrearcUtils;
 import org.nrg.xnat.helpers.prearchive.SessionData;
 import org.nrg.xnat.helpers.prearchive.handlers.PrearchiveOperationHandlerResolver;
 import org.nrg.xnat.helpers.prearchive.handlers.PrearchiveRebuildHandler;
-import org.nrg.xnat.helpers.prearchive.handlers.PrearchiveSeparatePetMrHandler;
 import org.nrg.xnat.helpers.uri.URIManager;
 import org.nrg.xnat.restlet.util.RequestUtil;
 import org.nrg.xnat.services.messaging.prearchive.PrearchiveOperationRequest;
@@ -151,13 +150,14 @@ public class StowRsServiceImpl implements StowRsService {
     /**
      * Select import strategy based on params.
      * Supports query parameter: ?strategy=GradualDicomImporter or ?strategy=DirectArchive
-     * Default: Configured via Admin UI (dicomweb.defaultStrategy preference)
+     * Default: Configured via Admin UI (dicomweb.defaultStrategy preference), or GradualDicomImporter if it's blank.
+     * DirectArchive is deprecated, as XNAT 1.11 deprecates direct archive, and is used only when it's asked for.
      *
      * For site-wide requests (no projectId), GradualDicomImporter is used by default
      * since it integrates with XNAT's DicomObjectIdentifier for project routing.
      * DirectArchive can still be used for site-wide if the project can be resolved.
      */
-    private DicomImportStrategy selectStrategy(Map<String, Object> params) {
+    DicomImportStrategy selectStrategy(Map<String, Object> params) {
         String strategyName = (String) params.get("strategy");
         String projectId = (String) params.get(URIManager.PROJECT_ID);
 
@@ -170,9 +170,7 @@ public class StowRsServiceImpl implements StowRsService {
                 // Use configured default from preferences
                 strategyName = preferenceBean.getDefaultStrategy();
                 if (strategyName == null || strategyName.isEmpty()) {
-                    // Default based on XNAT version capability
-                    strategyName = (directArchiveStrategy != null)
-                            ? "DirectArchive" : "GradualDicomImporter";
+                    strategyName = "GradualDicomImporter";
                 }
                 logger.debug("Using configured default strategy: {}", strategyName);
             }
@@ -194,7 +192,8 @@ public class StowRsServiceImpl implements StowRsService {
                             "falling back to GradualDicomImporter for DICOM-based project routing");
                     return gradualDicomImporterStrategy;
                 }
-                logger.info("Using DirectArchive strategy");
+                logger.warn("STOW-RS to project {} uses the DirectArchive strategy, which is deprecated and will be "
+                        + "removed in a future release. Use GradualDicomImporter.", projectId);
                 return directArchiveStrategy;
             case "GradualDicomImporter":
             default:
@@ -260,6 +259,9 @@ public class StowRsServiceImpl implements StowRsService {
                 logger.warn("No instances were successfully imported, {} failures", failedInstances.size());
                 if (failedInstances.isEmpty()) {
                     throw StowRsException.badRequest("No instances provided for storage");
+                } else if (failedInstances.stream()
+                        .allMatch(failed -> failed.getFailureReason() == FailedInstance.NOT_AUTHORIZED)) {
+                    throw StowRsException.forbidden("Not authorized to store into the target project");
                 } else {
                     throw StowRsException.serverError("All provided instances failed: " + failedInstances.stream()
                             .map(failed -> String.format("instance %d: reason=0x%04X (%s)",
@@ -375,8 +377,7 @@ public class StowRsServiceImpl implements StowRsService {
                     boolean buildSuccessful = handler.rebuild();
 
                     if (buildSuccessful) {
-                        handlePostBuild(user, archiveUrls, override, appendMerge,
-                            request, handler, sessionData, params, resolver);
+                        handlePostBuild(user, archiveUrls, override, appendMerge, request, handler);
                     }
                 }
             } catch (Exception e) {
@@ -389,35 +390,20 @@ public class StowRsServiceImpl implements StowRsService {
     }
 
     /**
-     * Handle post-build operations including PET/MR separation and archiving
+     * Handle post-build operations and archiving.
+     *
+     * XNAT-8342 (XNAT 1.10.1) removed the PET/MR separation machinery from core
+     * (PrearchiveRebuildHandler.needToHandleSeparablePetMrSession(),
+     * Operation.Separate, PrearchiveSeparatePetMrHandler). The separation branch
+     * that used to live here referenced those symbols, which made every STOW
+     * build die with a NoSuchMethodError on 1.10.1+. This now mirrors what
+     * core's own PrearchiveRebuildHandler.execute() does post-8342.
      */
     private void handlePostBuild(UserI user, Set<String> archiveUrls, boolean override,
                                  boolean appendMerge, PrearchiveOperationRequest request,
-                                 PrearchiveRebuildHandler handler, SessionData sessionData,
-                                 Map<String, Object> params,
-                                 PrearchiveOperationHandlerResolver resolver) throws Exception {
-        final boolean isSeparatePetMr = handler.needToHandleSeparablePetMrSession();
-        if (isSeparatePetMr) {
-            PrearchiveOperationRequest separateRequest = new PrearchiveOperationRequest(
-                user,
-                Operation.Separate,
-                sessionData,
-                new File(sessionData.getUrl()),
-                populateAdditionalValues(params)
-            );
-            PrearchiveSeparatePetMrHandler separatePetMrHandler =
-                (PrearchiveSeparatePetMrHandler) resolver.getHandler(separateRequest);
-            List<PrearchiveOperationRequest> requestList = separatePetMrHandler.separate();
-
-            if (requestList != null) {
-                for (PrearchiveOperationRequest r : requestList) {
-                    archiveSession(archiveUrls, override, appendMerge, r, user);
-                }
-            }
-        } else {
-            handler.postBuild();
-            archiveSession(archiveUrls, override, appendMerge, request, user);
-        }
+                                 PrearchiveRebuildHandler handler) throws Exception {
+        handler.postBuild();
+        archiveSession(archiveUrls, override, appendMerge, request, user);
     }
 
     /**
@@ -641,9 +627,15 @@ public class StowRsServiceImpl implements StowRsService {
                     Set<String> archiveUrls = buildSessions(user, urisForSession, params);
                     buildFuture.complete(archiveUrls);
                     logger.info("Build completed successfully for session {}: {}", sessionKey, archiveUrls);
-                } catch (Exception e) {
-                    logger.error("Failed to build session: {}", sessionKey, e);
-                    buildFuture.completeExceptionally(e);
+                } catch (Throwable t) {
+                    // Throwable, not Exception: a LinkageError here (e.g. plugin built
+                    // against a different XNAT core than it runs on, see XNAT-8342)
+                    // would otherwise escape the runnable, be swallowed by the
+                    // scheduler, and leave the future incomplete — surfacing to the
+                    // client as an undiagnosable 30-second "Build timeout" instead
+                    // of the real error.
+                    logger.error("Failed to build session: {}", sessionKey, t);
+                    buildFuture.completeExceptionally(t);
                 } finally {
                     // Clean up maps
                     buildFutures.remove(sessionKey);

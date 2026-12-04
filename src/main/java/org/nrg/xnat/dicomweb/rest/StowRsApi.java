@@ -17,12 +17,13 @@ import org.nrg.xdat.om.XnatProjectdata;
 import org.nrg.xdat.security.services.RoleHolder;
 import org.nrg.xdat.security.services.UserManagementServiceI;
 import org.nrg.xft.security.UserI;
-import org.nrg.xnat.dicomweb.exceptions.ForbiddenException;
+import org.nrg.xnat.dicomweb.service.StowProjectAccess;
 import org.nrg.xnat.dicomweb.service.StowRsException;
 import org.nrg.xnat.dicomweb.service.StowRsResult;
 import org.nrg.xnat.dicomweb.service.StowRsService;
 import org.nrg.xnat.dicomweb.util.DicomWebUtils;
 import org.nrg.xnat.helpers.uri.URIManager;
+import org.nrg.xnat.restlet.util.RequestUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,13 +51,16 @@ public class StowRsApi extends AbstractXapiRestController {
     private static final Logger logger = LoggerFactory.getLogger(StowRsApi.class);
 
     private final StowRsService stowRsService;
+    private final StowProjectAccess projectAccess;
 
     @Autowired
     public StowRsApi(final UserManagementServiceI userManagementService,
                      final RoleHolder roleHolder,
-                     final StowRsService stowRsService) {
+                     final StowRsService stowRsService,
+                     final StowProjectAccess projectAccess) {
         super(userManagementService, roleHolder);
         this.stowRsService = stowRsService;
+        this.projectAccess = projectAccess;
     }
 
     /**
@@ -76,7 +80,7 @@ public class StowRsApi extends AbstractXapiRestController {
     @ApiOperation(value = "Store DICOM instances (STOW-RS)", response = String.class)
     @ApiResponses({
         @ApiResponse(code = 200, message = "Instances stored successfully"),
-        @ApiResponse(code = 400, message = "Invalid request format"),
+        @ApiResponse(code = 400, message = "Invalid request format, or a PROJECT_ID or dest parameter naming another project"),
         @ApiResponse(code = 401, message = "Authentication required"),
         @ApiResponse(code = 403, message = "Insufficient permissions"),
         @ApiResponse(code = 500, message = "Internal server error")
@@ -88,22 +92,22 @@ public class StowRsApi extends AbstractXapiRestController {
 
         UserI user = getSessionUser();
 
-        // Verify project exists and user has access
-        XnatProjectdata project = XnatProjectdata.getXnatProjectdatasById(projectId, user, false);
-        if (project == null) {
-            logger.error("Project '{}' not found or user '{}' does not have access", projectId, user.getLogin());
-            throw new ForbiddenException("Project", projectId);
-        }
+        // Verify the project exists and the user may store into it (read access is not enough)
+        final XnatProjectdata project = projectAccess.requireStorableProject(user, projectId);
+        // A PROJECT_ID or dest naming another project is an error, not a redirect
+        projectAccess.rejectConflictingProject(user, project, queryParams);
 
-        // Build params from path variables and query parameters
+        // Build params from query parameters (including strategy) and the path
         Map<String, Object> params = new HashMap<>();
-        params.put(URIManager.PROJECT_ID, projectId);
-
-        // Add query parameters (including strategy) to params
         if (queryParams != null) {
             params.putAll(queryParams);
             logger.debug("Query parameters: {}", queryParams);
         }
+        // The project in the path is the one that was checked, and the parameters can't name another one (above).
+        // PROJECT_ID is set to its ID, even when the path has an alias: the strategies, the Retrieve URLs and
+        // QIDO/WADO look projects up by ID. dest (which XNAT reads when PROJECT_ID is absent) is dropped.
+        params.remove(RequestUtil.DEST);
+        params.put(URIManager.PROJECT_ID, project.getId());
 
         // Store instances using selected strategy
         StowRsResult result = stowRsService.storeInstances(user, params, request);

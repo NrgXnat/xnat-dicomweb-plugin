@@ -3,9 +3,9 @@
 ## XNAT DICOMweb Plugin
 
 **Product:** XNAT DICOMweb Plugin
-**Version:** 1.3.0
+**Version:** 2.0.0
 **DICOM Standard reference:** PS3.18
-**Date:** 2026-07-08
+**Date:** 2026-12-04
 
 ---
 
@@ -69,8 +69,9 @@ immediately retrievable via QIDO-RS / WADO-RS.
 
 - **GradualDicomImporter** (default) stages files in the prearchive;
   an asynchronous import daemon builds the session.
-- **DirectArchive** writes directly into the archive and debounces
-  the build by `buildDelayMs` (default 5000 ms).
+- **DirectArchive** (deprecated, see 8.2) writes directly into the
+  archive and debounces the build by `buildDelayMs` (default
+  5000 ms).
 
 Round-trip clients that issue STOW then QIDO must poll.
 
@@ -114,9 +115,10 @@ object carrying a study-scoped Retrieve URL, Referenced SOP
 Sequence, and Failed SOP Sequence. The plugin does not emit
 `(0008,119A)` Other Failures Sequence. Clients that parse per the
 Store Instances Response Module will see an array where they
-expected an object, and will not find failures that could not be
-associated with a study (they are logged but not included in the
-response).
+expected an object. Failures that can't be associated with a study
+(for example an instance refused before its study was read) are
+listed in one extra array entry that carries only a Failed SOP
+Sequence, with no Retrieve URL.
 
 ### 0.10 QIDO-RS pagination uses `X-Total-Count`, not PS3.18's `Warning: 299`
 
@@ -129,6 +131,49 @@ of matches (before pagination), and does not emit `Warning: 299`.
 Clients relying on the PS3.18 convention will not detect that more
 results remain. Clients aware of the plugin's `X-Total-Count` can
 compute the remainder as `X-Total-Count − offset − returned`.
+
+### 0.11 A partial-precision `StudyTime` matches every time sharing its components
+
+PS3.5 §6.2 allows a TM value to omit components from the right,
+"which indicates that the Value is not precise to the precision of
+those unspecified components", but PS3.4 §C.2.2.2.1 defines Single
+Value Matching as matching "exactly the value specified in the
+request" without saying how the two interact.
+
+The plugin resolves this by comparing only the components the client
+supplied: `StudyTime=10` matches every session in the 10:00 hour and
+`StudyTime=1030` every session in the 10:30 minute, rather than
+matching only 10:00:00 and 10:30:00 exactly. A fractional second in
+a single value is accepted but ignored, because XNAT stores no
+sub-second precision.
+
+Note that this differs from the *range* case, where an unspecified
+component resolves to zero because a range endpoint denotes a single
+instant — `StudyTime=1000-1800` ends at 18:00:00 exactly, per the
+worked example in PS3.4 §C.2.2.2.5.4.
+
+### 0.12 A leap second is only recognized in minute 59
+
+PS3.5 §6.2 permits `SS=60` in a TM value "only for a leap second", but
+does not say which times those are. Leap seconds are inserted at
+23:59:60 UTC (IERS Bulletin C), so in any zone at a whole-hour offset
+from UTC they land in minute 59 of some hour. The plugin accepts
+`SS=60` on that basis: any hour, but minute 59 only.
+
+Zones at a fractional-hour offset render the same instant at a
+different minute — `+05:30` (India) as `HH:29:60`, `+05:45` (Nepal) and
+`+12:45` (Chatham) as `HH:44:60` — and the plugin rejects those with
+HTTP 400.
+
+This is a deliberate simplification. The plugin ignores
+`timezoneadjustment` and never reads Timezone Offset From UTC
+(0008,0201) when matching (see 0.3 and 6.2), so it has no basis for
+interpreting a shifted local rendering. The only consequence is that a
+client in such a zone cannot *query* for that instant; no data can be
+stored there in any case, because `xnat:experimentData/time` is
+`xs:time` and cannot hold second 60. Widening the rule to
+`MM ∈ {59, 44, 29, 14}` would be a small change if a deployment needs
+it.
 
 ---
 
@@ -376,8 +421,8 @@ enforce TLS itself and does not configure CORS (see Section 10.2).
 | Parameter            | Levels                  | DICOM Tag    | Notes                                  |
 |----------------------|-------------------------|--------------|----------------------------------------|
 | `StudyInstanceUID`   | Study, Series, Instance | (0020,000D)  | UID-list (comma-separated) not supported |
-| `StudyDate`          | Study                   | (0008,0020)  | Exact, wildcard, or range              |
-| `StudyTime`          | Study                   | (0008,0030)  | Exact, wildcard, or range              |
+| `StudyDate`          | Study                   | (0008,0020)  | Exact or range; malformed values → 400 |
+| `StudyTime`          | Study                   | (0008,0030)  | Exact or range; malformed values → 400 |
 | `PatientName`        | Study                   | (0010,0010)  |                                        |
 | `PatientID`          | Study                   | (0010,0020)  |                                        |
 | `AccessionNumber`    | Study                   | (0008,0050)  | Matches the XNAT session ID (see 6.5)  |
@@ -402,16 +447,73 @@ enforce TLS itself and does not configure CORS (see Section 10.2).
   files.
 - **Wildcard** — `*` and `?`, translated to SQL `ILIKE` patterns for
   study-level keys and to regex-like Java matching for lower levels.
-  No escape mechanism for literal `*` / `?`.
+  No escape mechanism for literal `*` / `?`. Per PS3.4 §C.2.2.2.4
+  this applies only to attributes of VR AE, CS, LO, LT, PN, SH, ST,
+  UC, UR and UT, so it is **not** available on `StudyDate` or
+  `StudyTime` — see below.
 - **Range** — supported at all levels, per PS3.4 §C.2.2.2.5.1 (DA)
-  and §C.2.2.2.5.2 (TM). Range endpoints must be full 8-digit
-  `yyyyMMdd` (DA) or 6-digit `HHmmss` (TM); wildcards inside a range
-  endpoint are not permitted. Malformed range values at the study
-  level return HTTP 400.
-- **Universal** — empty parameter value matches everything.
+  and §C.2.2.2.5.2 (TM). Wildcards inside a range endpoint are not
+  permitted. Endpoints follow the VR grammar of PS3.5 §6.2: a date
+  is a full 8-digit `yyyyMMdd`, while a time may use the
+  partial-precision forms `HH`, `HHmm` and `HHmmss` and an optional
+  1-to-6-digit fractional second. Unspecified time components
+  resolve to zero, so `StudyTime=1000-1800` spans 10:00:00 to
+  18:00:00 — the worked example in PS3.4 §C.2.2.2.5.4.
+  A closed range must be correctly ordered: §C.2.2.2.5.1 defines the
+  two-endpoint form only "where `<date1>` is less or equal to
+  `<date2>`" (§C.2.2.2.5.2 likewise for times), so an inverted range
+  such as `StudyDate=20250131-20250101` returns HTTP 400 rather than
+  running a query that cannot match. Equal endpoints
+  (`20250101-20250101`) are a valid single-day range.
+- **Leap seconds** — PS3.5 §6.2 puts the TM `SS` component in the
+  range `"00" - "60"` and notes that "The SS component may have a
+  Value of 60 only for a leap second". A leap second is always
+  inserted at 23:59:60 UTC (IERS Bulletin C), and a whole-hour
+  timezone offset shifts the hour but not the minute, so `SS=60` is
+  accepted at any hour **only in minute 59** — `235960` and `115960`
+  are valid, `103060` returns HTTP 400. The plugin does not check
+  whether a leap second was really inserted on the date queried.
+  A leap-second bound is clamped to the last instant of its minute
+  that the database can represent (`23:59:59.999999`), which is the
+  largest value a Postgres `time` column holds in that minute, so an
+  upper bound still matches every stored row in second 59. Nothing in
+  XNAT can be stored at second 60, since `xnat:experimentData/time` is
+  `xs:time`; a leap-second value used for exact matching therefore
+  matches nothing.
+- **Universal** — empty parameter value matches everything, per PS3.4
+  §C.2.2.2.3 ("If the value specified for a Key Attribute in a request
+  is zero length, then all entities shall match this Attribute").
   The DICOM range marker `-` (both bounds omitted) is treated the
-  same way at the study level.
-- **Date format** — DICOM `yyyyMMdd` only.
+  same way at the study level, as is a bare `*` in `StudyDate` or
+  `StudyTime` (PS3.4 §C.2.2.2.4 note: "Wild Card Matching on a value
+  of `*` is equivalent to Universal Matching"). A `StudyDate` or
+  `StudyTime` consisting only of SPACE padding reduces to zero length
+  and is likewise universal, so `?StudyDate=%20` drops the filter
+  rather than returning 400.
+- **Trailing SPACE padding** — accepted on `StudyDate` and `StudyTime`
+  and stripped before the value is interpreted. DICOM pads a value to
+  an even byte count, and PS3.5 §6.2 allows the pad explicitly for
+  both VRs, so a client copying a value out of a data element into a
+  URL may send one. Padding is removed from the whole value before a
+  range is split, which is what makes the odd-length range forms work:
+  `20250101-` is 9 characters and `-` is 1, so those are exactly the
+  ones that arrive padded. Only the tail is padding — PS3.5 says of TM
+  that "Leading and embedded spaces are not allowed", so `%20`
+  anywhere else is still a 400.
+- **Date and time validation** — `StudyDate` and `StudyTime` values
+  are validated against the DA and TM grammars at the REST boundary.
+  A malformed value returns HTTP 400 with an `InvalidParameter`
+  error naming the parameter, per PS3.18 §10.6.3.1 ("400 (Bad
+  Request) — The was a problem with the request. For example, the
+  Query Parameter syntax is incorrect."). This covers malformed
+  single values (`20251345`), malformed range endpoints
+  (`20250101-nonsense`), malformed range structure
+  (`20250101-20250201-20250301`), inverted ranges
+  (`20250131-20250101`), implausible leap seconds (`103060`), and
+  wildcards.
+- **Date format** — DICOM `yyyyMMdd` only. The ISO `yyyy-MM-dd` form
+  is rejected: `-` is the DICOM range separator, so `2025-01-15`
+  parses as a three-part range and returns 400.
 
 ### 6.4 Pagination
 
@@ -595,12 +697,19 @@ files.
 | Strategy               | Default | Behavior                                                                                       | Requires       |
 |------------------------|---------|------------------------------------------------------------------------------------------------|----------------|
 | `GradualDicomImporter` | Yes     | Standard XNAT import: files staged in prearchive; build is triggered asynchronously by the prearchive daemon. | All versions   |
-| `DirectArchive`        | No      | Files written directly into the archive directory, bypassing prearchive. Build is debounced by `dicomweb.buildDelayMs` (default 5000 ms) to coalesce batched uploads. | XNAT 1.9.1+ |
+| `DirectArchive`        | No      | Deprecated. Files written directly into the archive directory, bypassing prearchive. Build is debounced by `dicomweb.buildDelayMs` (default 5000 ms) to coalesce batched uploads. | XNAT 1.9.1+ |
 
 Selection: `strategy` query parameter or
-`dicomweb.defaultStrategy` preference. If `DirectArchive` is
-selected but the host XNAT does not support it, the plugin falls
-back to `GradualDicomImporter`.
+`dicomweb.defaultStrategy` preference, and `GradualDicomImporter`
+if the preference is blank. If `DirectArchive` is selected but
+the host XNAT does not support it, the plugin falls back to
+`GradualDicomImporter`.
+
+`DirectArchive` is deprecated, as XNAT 1.11 deprecates direct
+archive, and will be removed in a future release. It still works,
+and each request that uses it logs a warning. Use
+`GradualDicomImporter`, which archives each session it stores in
+a project, so the project's auto-archive setting isn't needed.
 
 Both strategies respond as soon as files are accepted. See 0.5 for
 visibility implications.
@@ -610,11 +719,28 @@ visibility implications.
 - **Per-project STOW** (`/xapi/dicomweb/projects/{projectId}/studies`):
   the target project is the path parameter. Files whose DICOM
   metadata implies a different project are still routed to the
-  path-specified project.
-- **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin attempts
-  to derive a project from the DICOM data. If no project can be
-  determined, the data is routed to the unassigned prearchive and
-  **not built** (see 0.6 for citation).
+  path-specified project. The path can name the project by ID or
+  alias; the data is stored under the project's ID. A `PROJECT_ID` or
+  `dest` query parameter naming a different project is rejected with
+  400 Bad Request, each parameter checked on its own; one naming the
+  path's project (by ID or alias) is accepted.
+- **Site-wide STOW** (`/xapi/dicomweb/studies`): the plugin works out
+  each instance's project the way XNAT's importer does: a `PROJECT_ID`
+  or `dest` query parameter naming a project the caller can see,
+  otherwise the project the site's DICOM object identifier derives
+  from the instance's headers. The headers are read as uploaded,
+  before any archive processor runs. If no project can be determined,
+  the data is routed to the unassigned prearchive and **not built**
+  (see 0.6 for citation), even when an archive processor would have
+  written a project into the headers.
+- **Edit access.** Every instance is stored only in a project the
+  caller can edit (site admin, project owner or member, or
+  `ALL_DATA_ADMIN`; see 5.2). Site-wide STOW checks each instance's
+  project and refuses the ones the caller can't edit, with failure
+  reason `0x0124`. The project that was checked is the one the
+  importer stores into: archive processors that run during import
+  (`Custom-Processing=true`) can change other attributes, but not the
+  project.
 
 ### 8.4 Response
 
@@ -638,9 +764,9 @@ Sequence is not emitted. See 0.9.
 | Status | Meaning                                                                            |
 |--------|------------------------------------------------------------------------------------|
 | 200    | All or some instances accepted (see Referenced/Failed SOP sequences in the body)   |
-| 400    | Malformed multipart body or no DICOM parts                                         |
+| 400    | Malformed multipart body or no DICOM parts; per-project: a `PROJECT_ID` or `dest` query parameter naming a different project, or a `dest` that can't be parsed |
 | 401    | Not authenticated                                                                  |
-| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8)          |
+| 403    | Per-project: project does not exist OR caller lacks edit access (see 0.8). Site-wide: every instance was refused because the caller can't edit its project; the body is the plugin's error JSON, not a STOW-RS response. When only some instances are refused, the status is 200 and each refused instance is in a Failed SOP Sequence with failure reason `0x0124` |
 | 500    | Internal failure of the import pipeline                                            |
 
 ---

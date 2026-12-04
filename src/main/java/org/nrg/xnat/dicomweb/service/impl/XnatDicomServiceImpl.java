@@ -74,6 +74,7 @@ import org.nrg.xnat.dicomweb.service.RenderingParams;
 import org.nrg.xnat.dicomweb.service.SiteWideProjectFilter;
 import org.nrg.xnat.dicomweb.service.XnatDicomService;
 import org.nrg.xnat.dicomweb.util.BulkDataHandler;
+import org.nrg.xnat.dicomweb.util.DicomDateTimeValues;
 import org.nrg.xnat.dicomweb.util.DicomRangeParser;
 import org.nrg.xnat.dicomweb.util.DicomWebUtils;
 import org.nrg.xnat.utils.CatalogUtils;
@@ -442,13 +443,17 @@ public class XnatDicomServiceImpl implements XnatDicomService {
 
     private static void appendCombinedDtClauses(StringBuilder sql, MapSqlParameterSource params,
                                                 DicomRangeParser.DicomDateTimeRange r) {
+        // Bind through DicomDateTimeValues rather than toString(): the
+        // rendered fraction must stay within the microsecond resolution
+        // of the TIMESTAMP type, or Postgres rounds it up and widens
+        // the bound. See DicomDateTimeValues.leapSecond.
         if (r.start != null) {
             sql.append("AND (e.date + e.time) >= CAST(:q_study_dt_start AS TIMESTAMP) ");
-            params.addValue("q_study_dt_start", r.start.toString());
+            params.addValue("q_study_dt_start", DicomDateTimeValues.toSqlTimestamp(r.start));
         }
         if (r.end != null) {
             sql.append("AND (e.date + e.time) <= CAST(:q_study_dt_end AS TIMESTAMP) ");
-            params.addValue("q_study_dt_end", r.end.toString());
+            params.addValue("q_study_dt_end", DicomDateTimeValues.toSqlTimestamp(r.end));
         }
     }
 
@@ -468,16 +473,13 @@ public class XnatDicomServiceImpl implements XnatDicomService {
                 sql.append("AND e.date <= CAST(:q_study_date_end AS DATE) ");
                 params.addValue("q_study_date_end", r.end.toString());
             }
-        } else if (studyDate.contains("*") || studyDate.contains("?")) {
-            appendIlikeFilter(sql, params, studyDate,
-                    "TO_CHAR(e.date, 'YYYYMMDD')", "q_study_date");
-        } else if (studyDate.length() == 8) {
-            String sqlDate = studyDate.substring(0, 4) + "-"
-                    + studyDate.substring(4, 6) + "-"
-                    + studyDate.substring(6, 8);
-            sql.append("AND e.date = CAST(:q_study_date AS DATE) ");
-            params.addValue("q_study_date", sqlDate);
+            return;
         }
+        // Single Value Matching, PS3.4 §C.2.2.2.1. The value reached
+        // here through QidoQueryParamParser, so it is a well-formed DA.
+        sql.append("AND e.date = CAST(:q_study_date AS DATE) ");
+        params.addValue("q_study_date",
+                DicomDateTimeValues.parseDate("StudyDate", studyDate).toString());
     }
 
     private static void appendStudyTimeClauses(
@@ -488,18 +490,32 @@ public class XnatDicomServiceImpl implements XnatDicomService {
         }
         if (timeRange.isPresent()) {
             DicomRangeParser.DicomTimeRange r = timeRange.get();
+            // Bind through DicomDateTimeValues rather than toString():
+            // the rendered fraction must stay within the microsecond
+            // resolution of the TIME type, or Postgres rounds it up and
+            // the bound spills into the next minute. This is the path
+            // a leap-second endpoint such as 235960 arrives on — see
+            // DicomDateTimeValues.leapSecond.
             if (r.start != null) {
                 sql.append("AND e.time >= CAST(:q_study_time_start AS TIME) ");
-                params.addValue("q_study_time_start", r.start.toString());
+                params.addValue("q_study_time_start", DicomDateTimeValues.toSqlTime(r.start));
             }
             if (r.end != null) {
                 sql.append("AND e.time <= CAST(:q_study_time_end AS TIME) ");
-                params.addValue("q_study_time_end", r.end.toString());
+                params.addValue("q_study_time_end", DicomDateTimeValues.toSqlTime(r.end));
             }
-        } else {
-            appendIlikeFilter(sql, params, studyTime,
-                    "TO_CHAR(e.time, 'HH24MISS')", "q_study_time");
+            return;
         }
+        // Single Value Matching, PS3.4 §C.2.2.2.1. TM permits partial
+        // precision (PS3.5 §6.2), and a value "not precise to the
+        // precision of those unspecified components" matches every
+        // stored time sharing the specified components — so compare
+        // only as many leading digits as the client supplied.
+        String prefix = DicomDateTimeValues.timeMatchPrefix(studyTime);
+        sql.append("AND LEFT(TO_CHAR(e.time, 'HH24MISS'), :q_study_time_digits) "
+                + "= :q_study_time ");
+        params.addValue("q_study_time_digits", prefix.length());
+        params.addValue("q_study_time", prefix);
     }
 
     @Override
@@ -643,6 +659,12 @@ public class XnatDicomServiceImpl implements XnatDicomService {
             }
 
             log.debug("Found {} studies{}", results.size(), siteWide ? " (site-wide)" : " in project " + projectId);
+        } catch (DicomWebException e) {
+            // A client error (e.g. a malformed query value) must reach
+            // GlobalExceptionHandler and become its own status code.
+            // Folding it into the catch-all below would report an
+            // invalid request as an empty but successful result set.
+            throw e;
         } catch (Exception e) {
             log.error("Error searching studies{}", projectId != null ? " in project " + projectId : " (site-wide)", e);
         }
@@ -2835,175 +2857,6 @@ public class XnatDicomServiceImpl implements XnatDicomService {
             time = time + "0";
         }
         return time;
-    }
-
-    @Override
-    public StowRsResponse storeInstances(UserI user, String projectId, List<InputStream> dicomInstances) {
-        log.debug("STOW-RS: Storing {} DICOM instances for user {} in project {}",
-            dicomInstances.size(), user.getLogin(), projectId);
-
-        List<InstanceStatus> statuses = new ArrayList<>();
-        int successCount = 0;
-        int failureCount = 0;
-
-        try {
-            // Verify project access
-            XnatProjectdata project = XnatProjectdata.getXnatProjectdatasById(projectId, user, false);
-            if (project == null) {
-                log.debug("User {} does not have access to project: {}", user.getLogin(), projectId);
-                throw new SecurityException("No access to project: " + projectId);
-            }
-
-            // Group instances by StudyInstanceUID to create proper sessions
-            Map<String, List<DicomInstance>> instancesByStudy = new HashMap<>();
-
-            // First pass: Read DICOM metadata and group by StudyInstanceUID
-            for (int i = 0; i < dicomInstances.size(); i++) {
-                InputStream stream = dicomInstances.get(i);
-
-                try {
-                    // Read DICOM with all data (including PixelData) because we need to write complete files later
-                    Attributes attrs = DicomWebUtils.readDicom(stream);
-                    String studyInstanceUID = attrs.getString(Tag.StudyInstanceUID);
-                    String sopInstanceUID = attrs.getString(Tag.SOPInstanceUID);
-                    String sopClassUID = attrs.getString(Tag.SOPClassUID);
-                    String seriesNumber = attrs.getString(Tag.SeriesNumber, "1");
-
-                    if (sopInstanceUID == null || sopClassUID == null || studyInstanceUID == null) {
-                        log.warn("DICOM instance missing required UIDs");
-                        statuses.add(new InstanceStatus(sopInstanceUID, sopClassUID, false,
-                            "Missing required UIDs", 0xA900));
-                        failureCount++;
-                        continue;
-                    }
-
-                    // Group by StudyInstanceUID
-                    instancesByStudy.computeIfAbsent(studyInstanceUID, k -> new ArrayList<>())
-                        .add(new DicomInstance(attrs, sopInstanceUID, sopClassUID, seriesNumber));
-
-                } catch (Exception e) {
-                    log.error("STOW-RS: Error reading DICOM instance {}", i + 1, e);
-                    statuses.add(new InstanceStatus(null, null, false,
-                        "Error reading DICOM: " + e.getMessage(), 0xC000));
-                    failureCount++;
-                }
-            }
-
-            // Second pass: Process each study group using PrearcDatabase
-            for (Map.Entry<String, List<DicomInstance>> entry : instancesByStudy.entrySet()) {
-                String studyInstanceUID = entry.getKey();
-                List<DicomInstance> instances = entry.getValue();
-
-                log.trace("STOW-RS: Processing study {} with {} instances", studyInstanceUID, instances.size());
-
-                try {
-                    // Get or create prearchive session for this StudyInstanceUID
-                    org.nrg.xnat.helpers.prearchive.SessionData session =
-                        getOrCreatePrearchiveSession(project, user, studyInstanceUID, instances.get(0).getAttributes());
-
-                    File sessionDir = new File(session.getUrl());
-                    log.trace("STOW-RS: Using session directory: {}", sessionDir.getAbsolutePath());
-
-                    // Write each instance to the session
-                    for (DicomInstance instance : instances) {
-                        try {
-                            File seriesDir = new File(sessionDir, "SCANS/" + instance.getSeriesNumber());
-                            seriesDir.mkdirs();
-
-                            File dicomFile = new File(seriesDir, instance.getSopInstanceUID() + ".dcm");
-                            try (FileOutputStream fos = new FileOutputStream(dicomFile);
-                                 DicomOutputStream dos = new DicomOutputStream(fos, org.dcm4che3.data.UID.ExplicitVRLittleEndian)) {
-                                dos.writeDataset(null, instance.getAttributes());
-                            }
-
-                            log.trace("STOW-RS: Wrote DICOM file: {}", dicomFile.getAbsolutePath());
-                            statuses.add(new InstanceStatus(instance.getSopInstanceUID(), instance.getSopClassUID(), true, null, 0));
-                            successCount++;
-
-                        } catch (Exception e) {
-                            log.error("STOW-RS: Error writing instance", e);
-                            statuses.add(new InstanceStatus(instance.getSopInstanceUID(), instance.getSopClassUID(), false,
-                                e.getMessage(), 0xC000));
-                            failureCount++;
-                        }
-                    }
-
-                } catch (Exception e) {
-                    System.err.println("=== ERROR processing study " + studyInstanceUID + ": " + e.getClass().getName() + ": " + e.getMessage());
-                    e.printStackTrace(System.err);
-                    log.error("STOW-RS: Error processing study {}", studyInstanceUID, e);
-                    // Mark all instances in this study as failed
-                    for (DicomInstance instance : instances) {
-                        statuses.add(new InstanceStatus(instance.getSopInstanceUID(), instance.getSopClassUID(), false,
-                            "Session error: " + e.getMessage(), 0xC000));
-                        failureCount++;
-                    }
-                }
-            }
-
-        } catch (SecurityException e) {
-            log.error("Security exception during STOW-RS", e);
-            throw e;
-        } catch (Exception e) {
-            log.error("STOW-RS storage failed", e);
-            throw new RuntimeException("Storage failed: " + e.getMessage(), e);
-        }
-
-        log.debug("STOW-RS: Completed - {} succeeded, {} failed", successCount, failureCount);
-        return new StowRsResponse(successCount, failureCount, statuses);
-    }
-
-    /**
-     * Get existing prearchive session for StudyInstanceUID or create new one
-     */
-    private org.nrg.xnat.helpers.prearchive.SessionData getOrCreatePrearchiveSession(
-            XnatProjectdata project, UserI user, String studyInstanceUID, Attributes dicomAttrs) throws Exception {
-
-        // Get prearchive root path
-        String timestamp = org.nrg.xnat.helpers.prearchive.PrearcUtils.makeTimestamp();
-        String prearchiveBasePath = org.nrg.xnat.turbine.utils.ArcSpecManager.GetInstance().getGlobalPrearchivePath();
-        File prearchiveRootDir = java.nio.file.Paths.get(prearchiveBasePath, project.getId(), timestamp).toFile();
-
-        // Create SessionData to initialize or find existing session
-        org.nrg.xnat.helpers.prearchive.SessionData initialize = new org.nrg.xnat.helpers.prearchive.SessionData();
-        initialize.setProject(project.getId());
-        initialize.setTag(studyInstanceUID);  // KEY: This is how sessions are matched!
-
-        // Derive session name from DICOM metadata (XNAT uses PatientID by default)
-        String patientID = dicomAttrs.getString(Tag.PatientID, "");
-        String sessionLabel = patientID.replaceAll("[^a-zA-Z0-9_]", "_");
-        if (sessionLabel.isEmpty()) {
-            // Fallback if no PatientID
-            sessionLabel = "DICOMWEB_" + studyInstanceUID.substring(0, Math.min(20, studyInstanceUID.length()));
-        }
-
-        initialize.setFolderName(sessionLabel);
-        initialize.setName(sessionLabel);
-        initialize.setUrl(new File(prearchiveRootDir, sessionLabel).getAbsolutePath());
-        initialize.setTimestamp(timestamp);
-        initialize.setStatus(org.nrg.xnat.helpers.prearchive.PrearcUtils.PrearcStatus.RECEIVING);
-        initialize.setLastBuiltDate(Calendar.getInstance().getTime());
-        initialize.setSource("DICOMWEB_STOW");
-
-        // Set study date if available
-        Date studyDate = dicomAttrs.getDate(Tag.StudyDate);
-        if (studyDate != null) {
-            initialize.setScan_date(studyDate);
-        }
-
-        // Get or create session - this will find existing session with same StudyInstanceUID!
-        org.nrg.xnat.helpers.prearchive.PrearcDatabase.Either<org.nrg.xnat.helpers.prearchive.SessionData, org.nrg.xnat.helpers.prearchive.SessionData> getOrCreate =
-            org.nrg.xnat.helpers.prearchive.PrearcDatabase.eitherGetOrCreateSession(
-                initialize,
-                prearchiveRootDir,
-                org.nrg.framework.constants.PrearchiveCode.Manual);
-
-        org.nrg.xnat.helpers.prearchive.SessionData session = getOrCreate.isLeft() ? getOrCreate.getLeft() : getOrCreate.getRight();
-
-        log.debug("STOW-RS: {} session for StudyInstanceUID {}: {}",
-                getOrCreate.isLeft() ? "Created new" : "Using existing", studyInstanceUID, session.getUrl());
-
-        return session;
     }
 
     private String makeInstanceUri(String projectId, String studyInstanceUid, String seriesInstanceUid, String sopInstanceUid) {

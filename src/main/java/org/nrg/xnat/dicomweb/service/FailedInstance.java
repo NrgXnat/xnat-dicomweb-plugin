@@ -19,6 +19,7 @@ public class FailedInstance {
     public static final int PROCESSING_FAILURE = 0x0110;           // 272 - General processing failure
     public static final int NO_SUCH_OBJECT_INSTANCE = 0x0111;      // 273 - No such object instance
     public static final int INVALID_OBJECT_INSTANCE = 0x0117;      // 279 - Invalid object instance
+    public static final int NOT_AUTHORIZED = 0x0124;               // 292 - Refused: not authorized
     public static final int OUT_OF_RESOURCES = 0xA700;             // 42752 - Out of resources
     public static final int DATA_SET_DOES_NOT_MATCH_SOP_CLASS = 0xA900; // 43264 - Data set does not match SOP class
     public static final int CANNOT_UNDERSTAND = 0xC000;            // 49152 - Cannot understand (generic)
@@ -63,6 +64,25 @@ public class FailedInstance {
      */
     public static FailedInstance processingFailure(int instanceIndex, String errorMessage) {
         return new FailedInstance(instanceIndex, PROCESSING_FAILURE, errorMessage);
+    }
+
+    /**
+     * Create a processing failure for an instance whose SOP UIDs are known, so the response says which instance
+     * failed. Like {@link #notAuthorized(int, String, String)}, it carries no study UID.
+     */
+    public static FailedInstance processingFailure(int instanceIndex, String sopClassUid, String sopInstanceUid,
+                                                   String errorMessage) {
+        return new FailedInstance(instanceIndex, sopClassUid, sopInstanceUid, PROCESSING_FAILURE, errorMessage);
+    }
+
+    /**
+     * Create a failed instance refused because the user may not store into its target project.
+     * The study UID is left out on purpose: the STOW-RS response lists a study only when at least one of
+     * its instances was stored, while failures without a study UID are always listed.
+     */
+    public static FailedInstance notAuthorized(int instanceIndex, String sopClassUid, String sopInstanceUid) {
+        return new FailedInstance(instanceIndex, sopClassUid, sopInstanceUid, NOT_AUTHORIZED,
+                "Not authorized to store into the target project");
     }
 
     /**

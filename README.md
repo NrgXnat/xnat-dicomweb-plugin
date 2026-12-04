@@ -153,7 +153,7 @@ All endpoints are prefixed with `/xapi/dicomweb/projects/{projectId}`
   - Returns STOW-RS response with success/failure status per instance
   - **Strategy Parameter** (optional):
     - `GradualDicomImporter` (default) - Uses XNAT's standard import pipeline with full validation
-    - `DirectWrite` - Direct write to prearchive with automatic session registration via PrearcDatabase API
+    - `DirectArchive` (deprecated) - Writes files straight into the archive, skipping the prearchive. XNAT 1.11 deprecates direct archive, and this strategy will be removed in a future release
     - Both strategies support automatic session registration and archiving
 
 ## Using with OHIF Viewer
@@ -194,8 +194,8 @@ The plugin uses XNAT's built-in authentication. Users must be authenticated with
 
 ## Requirements
 
-- XNAT 1.9.0 or higher (implemented for 1.9.x)
-- Java 8 or higher
+- XNAT 1.10.2 or later (plugin 2.0.0+). Use plugin 1.3.x for XNAT 1.9.x.
+- Java 21, as XNAT 1.10 requires (the plugin's classes are Java 8 bytecode)
 - DICOM data stored in XNAT with proper StudyInstanceUID, SeriesInstanceUID, and SOPInstanceUID
 - XNAT archive path (defaults to `/data/xnat/archive`, configurable via `xnat.archive` system property)
 
